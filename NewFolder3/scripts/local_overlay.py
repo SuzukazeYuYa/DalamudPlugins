@@ -18,6 +18,7 @@ from local_version import ROOT, check, make_version
 HOOKS = {
  'Configuration.cs','FsdWindow.cs','NewFolder3.csproj','NewFolder3.json','Plugin.cs','README.md','global.json',
  'shared/DeepDungeon.Fsd/Dalamud/Fsd/Runtime/Helpers/NativeDeepDungeonLogMessageSource.cs',
+ 'shared/DeepDungeon.Fsd/Dalamud/Fsd/Runtime/Helpers/ChatWatchers.cs',
  'shared/DeepDungeon.Fsd/Core/EntryUiPolicy.cs','shared/DeepDungeon.Fsd/Core/InteractionTiming.cs',
  'shared/DeepDungeon.Fsd/Core/ExitUiPolicy.cs',
  'shared/DeepDungeon.Fsd/Core/FarmingPlan.cs','shared/DeepDungeon.Fsd/Core/FarmingSessionPolicy.cs',

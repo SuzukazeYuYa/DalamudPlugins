@@ -50,6 +50,28 @@ internal static class RelicOffenseItemTests
             Require(!attempts.IsAbandoned(42));
             Require(attempts.Evaluate(42, deadline + 1, -1, false, true, true) == PtSilverChestRelief.Waiting);
         });
+        Check("pt-silver-full-stock-without-overflow-log-has-bounded-retries", () =>
+        {
+            var attempts = new PtSilverChestOvercap();
+            const long dispatched = 10000;
+            const long deadline = dispatched + PtSilverChestOvercap.ReliefWindowMilliseconds;
+            Require(attempts.EvaluateWithoutReply(41, 0, 3, false, false) == PtSilverChestRelief.Ready);
+            Require(attempts.EvaluateWithoutReply(41, dispatched, 3, true, true) == PtSilverChestRelief.Waiting);
+            Require(attempts.EvaluateWithoutReply(41, deadline - 1, 3, true, false) == PtSilverChestRelief.Ready);
+            Require(attempts.EvaluateWithoutReply(41, deadline, 3, true, true) == PtSilverChestRelief.Skip);
+            Require(attempts.Abandon(41));
+            Require(attempts.EvaluateWithoutReply(41, deadline + 1, 2, false, false) == PtSilverChestRelief.Skip);
+            Require(attempts.EvaluateWithoutReply(42, deadline + 1, 3, false, false) == PtSilverChestRelief.Ready);
+        });
+        Check("pt-silver-full-stock-window-clears-when-space-opens", () =>
+        {
+            var attempts = new PtSilverChestOvercap();
+            const long dispatched = 10000;
+            const long deadline = dispatched + PtSilverChestOvercap.ReliefWindowMilliseconds;
+            Require(attempts.EvaluateWithoutReply(41, dispatched, 3, true, true) == PtSilverChestRelief.Waiting);
+            Require(attempts.EvaluateWithoutReply(41, deadline, 2, true, true) == PtSilverChestRelief.Ready);
+            Require(attempts.Evaluate(41, deadline + 1, 3, false, true, true) == PtSilverChestRelief.Use);
+        });
         foreach (uint dungeon in new uint[] { 1, 2, 4 })
         {
             int start = dungeon == 1 ? 51 : 21;

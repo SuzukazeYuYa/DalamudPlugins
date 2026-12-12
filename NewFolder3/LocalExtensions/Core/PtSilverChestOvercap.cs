@@ -20,6 +20,24 @@ public sealed class PtSilverChestOvercap
         return _abandoned.Add(chestId);
     }
 
+    public PtSilverChestRelief EvaluateWithoutReply(uint chestId, long now, int stock, bool hasDispatched,
+        bool awaitingReply)
+    {
+        if (IsAbandoned(chestId)) return PtSilverChestRelief.Skip;
+        if (stock is >= 0 and < 3) ObserveSpace(chestId);
+        // A full inventory still allows a silver chest to award gear. Let the first interaction run.
+        if (stock < 3 || !hasDispatched) return PtSilverChestRelief.Ready;
+        if (ReliefWindowExpired(chestId, now)) return PtSilverChestRelief.Skip;
+        return awaitingReply ? PtSilverChestRelief.Waiting : PtSilverChestRelief.Ready;
+    }
+
+    private bool ReliefWindowExpired(uint chestId, long now)
+    {
+        if (_deadlines.TryGetValue(chestId, out var deadline)) return now >= deadline;
+        _deadlines.Add(chestId, now + ReliefWindowMilliseconds);
+        return false;
+    }
+
     public PtSilverChestRelief Evaluate(uint chestId, long now, int stock, bool itemPending,
         bool eligibleItem, bool atChest)
     {
@@ -29,9 +47,7 @@ public sealed class PtSilverChestOvercap
             ObserveSpace(chestId);
             return PtSilverChestRelief.Ready;
         }
-        if (atChest && _deadlines.TryGetValue(chestId, out var deadline) && now >= deadline)
-            return PtSilverChestRelief.Skip;
-        if (atChest) _deadlines.TryAdd(chestId, now + ReliefWindowMilliseconds);
+        if (atChest && ReliefWindowExpired(chestId, now)) return PtSilverChestRelief.Skip;
         if (stock < 0 || itemPending || !eligibleItem) return PtSilverChestRelief.Waiting;
         return PtSilverChestRelief.Use;
     }

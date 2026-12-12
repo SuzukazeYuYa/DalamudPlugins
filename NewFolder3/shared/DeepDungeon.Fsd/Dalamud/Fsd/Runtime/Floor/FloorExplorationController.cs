@@ -1016,9 +1016,11 @@ bool primaryOwnsOperation = true)
 
     private unsafe Coord.ChestOvercapProgress ResolveCoordChestOvercap(ChestEntry entry)
     {
+        var dd = _scopeDd;
+        if (dd != null && dd->DeepDungeonId == 4 && entry.Kind == FloorChestKind.Silver)
+            return ResolvePtSilverChestOvercap(entry, dd, atChest: true);
         if (entry.PendingGoldOvercapSlotIndex == null && entry.PendingSilverOvercapStoneRowId == null)
             return Coord.ChestOvercapProgress.Ready;
-        var dd = _scopeDd;
         if (dd == null) return Coord.ChestOvercapProgress.Waiting;
 
         // Inventory decides whether the chest can be opened again. The item
@@ -1041,7 +1043,6 @@ bool primaryOwnsOperation = true)
         }
         else
         {
-            if (dd->DeepDungeonId == 4) return ResolvePtSilverChestOvercap(entry, dd, atChest: true);
             if (SiteSearchBoundary.ReadStoneCount(dd) < 3)
             {
                 entry.PendingSilverOvercapStoneRowId = null;

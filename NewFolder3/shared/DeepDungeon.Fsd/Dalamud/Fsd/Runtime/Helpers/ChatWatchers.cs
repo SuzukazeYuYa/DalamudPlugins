@@ -126,8 +126,8 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime.Helpers
 					NotifyStateChanged("FalsePassageObserved");
 					break;
 				case 10287:
-					if (message.ParameterCount > 0 && message.Value1 is 4 or 5)
-						NotifyStateChanged("SilverChestOvercapObserved", silverChestOvercapRowId: message.Value1);
+					// The incense overflow message identifies the refusal on its own.
+					NotifyStateChanged("SilverChestOvercapObserved", silverChestOvercapRowId: message.Value1);
 					break;
 				case 7256:
 					SightLogSequence++;
