@@ -56,6 +56,32 @@ internal static class OfflineMapTests
                 }
                 Assert(!Directory.Exists(config));
             });
+            Check("active-run-keeps-map-scope-when-ui-requests-saved-floorset", () =>
+            {
+                using var manager = new DetailedMapCatalogManager(Path.Combine(root, "active-map"), options);
+                const string saved = "pt-31-40";
+                const string run = "pt-21-30";
+                manager.Update(true, saved, false);
+                Assert(manager.CurrentCatalog?.ScenarioKey == saved);
+                Assert(manager.TryAcquireRunSnapshot(true, run, out var snapshot, out _));
+                Assert(manager.GetStatus(true, saved).HasValidCatalog);
+                manager.Update(true, saved, true);
+                Assert(manager.ResolveScenarioKey(saved) == run && manager.CurrentCatalog?.ScenarioKey == run);
+                Assert(ReferenceEquals(manager.ActiveRunSnapshot, snapshot));
+                Assert(!manager.TryAcquireRunSnapshot(true, saved, out _, out _));
+                manager.Update(true, saved, false);
+                Assert(manager.ActiveRunSnapshot == null && manager.CurrentCatalog?.ScenarioKey == saved);
+            });
+            Check("active-run-without-map-scope-does-not-load-saved-floorset", () =>
+            {
+                using var manager = new DetailedMapCatalogManager(Path.Combine(root, "active-no-map"), options);
+                Assert(manager.TryAcquireRunSnapshot(true, null, out var snapshot, out _));
+                Assert(manager.ResolveScenarioKey("pt-31-40") == null);
+                Assert(!manager.GetStatus(true, "pt-31-40").ScenarioSupported);
+                manager.Update(true, "pt-31-40", true);
+                Assert(manager.CurrentCatalog?.ScenarioKey == "pt-21-30");
+                Assert(ReferenceEquals(manager.ActiveRunSnapshot, snapshot));
+            });
             Check("installed-official-cache-works-without-service", () =>
             {
                 string config = Path.Combine(root, "official-cache");

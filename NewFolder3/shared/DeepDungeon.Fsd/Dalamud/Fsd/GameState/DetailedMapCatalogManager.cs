@@ -200,6 +200,9 @@ internal sealed partial class DetailedMapCatalogManager : IDisposable
     internal string? ActiveRunReleaseId => _activeRun?.ReleaseId;
     internal DetailedMapRunSnapshot? ActiveRunSnapshot => _activeRun;
 
+    internal string? ResolveScenarioKey(string? selectedScenarioKey) =>
+        _activeRun == null ? selectedScenarioKey : _activeRun.ScenarioKey;
+
     /// <summary>The live instance — the catalog is terrain-level data,
     /// always current, readable with or without a run. Mid-run release
     /// swaps are deliberately allowed (daily update cadence).</summary>
@@ -230,11 +233,11 @@ internal sealed partial class DetailedMapCatalogManager : IDisposable
     {
         ThrowIfDisposed();
 
-        EnsureScenarioLoaded(selectedScenarioKey);
-
         if (_activeRun != null && !runActive)
             ReleaseRunSnapshot();
 
+        selectedScenarioKey = ResolveScenarioKey(selectedScenarioKey);
+        EnsureScenarioLoaded(selectedScenarioKey);
         CompleteCatalogCheck(enabled, selectedScenarioKey);
 
         if (!enabled)
@@ -289,15 +292,15 @@ internal sealed partial class DetailedMapCatalogManager : IDisposable
         out string error)
     {
         ThrowIfDisposed();
-        EnsureScenarioLoaded(scenarioKey);
-        CompleteCatalogCheck(useDetailedMap, scenarioKey);
-
         if (_activeRun != null)
         {
             snapshot = null!;
             error = "A detailed-map run snapshot is already active.";
             return false;
         }
+
+        EnsureScenarioLoaded(scenarioKey);
+        CompleteCatalogCheck(useDetailedMap, scenarioKey);
 
         if (!useDetailedMap || !IsSupportedScenario(scenarioKey))
         {
@@ -352,6 +355,7 @@ internal sealed partial class DetailedMapCatalogManager : IDisposable
         bool enabled,
         string? selectedScenarioKey)
     {
+        selectedScenarioKey = ResolveScenarioKey(selectedScenarioKey);
         EnsureScenarioLoaded(selectedScenarioKey);
         bool supported = IsSupportedScenario(selectedScenarioKey);
         string message;

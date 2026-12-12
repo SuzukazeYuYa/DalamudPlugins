@@ -309,7 +309,7 @@ namespace DeepDungeon.Fsd.Dalamud
                     ImGui.EndDisabled();
                 }
 
-				DrawDetailedMapSettings(hostAssistActive);
+				DrawDetailedMapSettings(_ddHost?.FsdActive == true);
 
 				// ===== Controls (moved under scenario selection) =====
 				{
@@ -444,7 +444,7 @@ namespace DeepDungeon.Fsd.Dalamud
 				return;
 
 			string? scenarioKey =
-				DetailedMapCatalogManager.GetScenarioKey(_fsfScenarioIndex);
+				_detailedMapCatalogManager.ResolveScenarioKey(GetSelectedDetailedMapScenarioKey());
 			bool supported = scenarioKey != null;
 			bool serviceConfigured = _detailedMapCatalogManager.HasUsableDetailedMap;
 			bool enabled = supported && serviceConfigured && _configuration.UseDetailedMap;
