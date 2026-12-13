@@ -32,7 +32,11 @@ for entry in feed:
     require(entry['RepoUrl']=='https://github.com/yuanzil1243-oss/DalamudPlugins', 'Wrong repository')
     require(entry['ApplicableVersion']=='any' and entry['DalamudApiLevel']==15, 'Host metadata mismatch')
     require(isinstance(entry['LastUpdate'],int) and entry['LastUpdate']>0, 'Invalid timestamp')
-    require(set(channels[name])=={'stable'}, 'Unexpected or legacy distribution channel')
+    require(set(channels[name]) in ({'stable'}, {'stable','testing'}), 'Unexpected or legacy distribution channel')
+    require(entry.get('IsTestingExclusive') is False, 'Stable entry must remain available')
+    testing_fields={'TestingAssemblyVersion','TestingDalamudApiLevel','TestingChangelog','DownloadLinkTesting'}
+    require(set(entry) & testing_fields == (testing_fields if 'testing' in channels[name] else set()),
+            'Testing channel and feed fields must agree')
     info_path=ROOT/safe(channels[name]['stable']['buildInfo']); info=read(info_path)
     require(info['version']==entry['AssemblyVersion'], 'Wrong current version')
     require(entry['Author']=='John Smith / Yuzi', 'Attribution mismatch')
@@ -104,6 +108,53 @@ for entry in feed:
     require(digest((ROOT/name/'NewFolder3-release.json').read_bytes())==info['upstreamFeedSha256'],
             'Upstream source feed was replaced')
     print(f"PASS {name} {info['version']}: feed, package, 9 tested DLLs, source/overlay, maps and checksums")
+
+    if 'testing' in channels[name]:
+        version=entry['TestingAssemblyVersion']
+        require(re.fullmatch(r'0[.]7[.][0-9]{4}[.][0-9]{2}', version), 'Invalid U testing version')
+        numeric=tuple(map(int,version.split('.')))
+        require(numeric > tuple(map(int,entry['AssemblyVersion'].split('.'))), 'Test must be newer than stable')
+        directory=ROOT/'dist'/name/'testing'/version
+        index=directory/'BUILDINFO.json'
+        require(channels[name]['testing']['buildInfo']==index.relative_to(ROOT).as_posix(), 'Testing path mismatch')
+        require(entry['TestingDalamudApiLevel']==15 and entry['TestingChangelog'].strip(), 'Test metadata incomplete')
+        test=read(index)
+        require(test['channel']=='testing' and test['version']==version and
+                tuple(map(int,test['assemblyVersion'].split('.')))==numeric, 'Testing version mismatch')
+        require(entry['DownloadLinkTesting']==RAW+(directory/(name+'.zip')).relative_to(ROOT).as_posix(),
+                'Incorrect testing URL')
+        archives={}
+        for kind,filename in [('package',name+'.zip'),('sourcePackage',name+'-source.zip')]:
+            record=test[kind]
+            path=directory/filename
+            require(record['file']==filename and path.stat().st_size==record['bytes'] and
+                    digest(path.read_bytes())==record['sha256'], 'Bad testing artifact: '+filename)
+            contents=zip_files(path)
+            require(record['files']=={k:digest(v) for k,v in contents.items()}, 'Testing member mismatch')
+            for member in contents:
+                require(not set(safe(member).parts) & {'.git','pluginConfigs','artifacts','bin','obj','__pycache__'}
+                        and not member.endswith(('.pdb','.jsonl','.sqlite3','.db','.pk8','.p8')), 'Private test file')
+            archives[kind]=contents
+        binary=archives['package']; src=archives['sourcePackage']
+        require(binary[name+'.json']==src[name+'.json'], 'Testing source manifest mismatch')
+        manifest=json.loads(binary[name+'.json'])
+        for key in ('Name','InternalName','Author','RepoUrl','IconUrl','DalamudApiLevel','ApplicableVersion'):
+            require(manifest[key]==entry[key], 'Testing identity mismatch: '+key)
+        require(manifest['AssemblyVersion']==version, 'Testing package version mismatch')
+        libs={k:digest(v) for k,v in binary.items() if k.endswith('.dll')}
+        require(set(libs)==expected_dlls and libs==test['testedRuntimeDlls'], 'Testing runtime mismatch')
+        summary=json.loads(binary['package-manifest.json'])
+        require(summary['version']==version and summary['channel']=='testing' and
+                summary['files']=={k:digest(v) for k,v in binary.items()
+                if k not in {'package-manifest.json','SHA256SUMS.txt'}}, 'Bad testing package manifest')
+        maps={PurePosixPath(k).name:digest(v) for k,v in src.items() if k.startswith('Modules/EurekaOrthos/FloorMaps/')
+              and k.endswith('.map.gz')}
+        require(len(maps)==20 and maps==test['validation']['embeddedMaps'], 'Missing U map or invalid source hash')
+        for group in (binary,{k:(directory/k).read_bytes() for k in
+                      ('BUILDINFO.json',name+'.zip',name+'-source.zip','SHA256SUMS.txt')}):
+            sums={line.split('  ',1)[1]:line.split('  ',1)[0] for line in group['SHA256SUMS.txt'].decode().splitlines()}
+            require(sums=={k:digest(v) for k,v in group.items() if k!='SHA256SUMS.txt'}, 'Testing checksums differ')
+        print(f"PASS {name} testing {version}: opt-in feed, package, source, DLLs, U maps and checksums")
 
 legacy=ROOT/'archive/NewFolder3/0.7.55.83-final-local'; sealed=read(legacy/'ARCHIVE-MANIFEST.json')
 require(sealed['repositoryCommit']=='b3420b1d88faa13a26e8c7d4f8b4c4ac66cc247c' and len(sealed['files'])==857,

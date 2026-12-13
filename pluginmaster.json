@@ -18,6 +18,10 @@
     "LastUpdate": 1797143072,
     "IsHide": false,
     "IsTestingExclusive": false,
-    "Changelog": "0.7.55.2509：新增保留双存档循环，修复开箱位置不合适时长时间原地重试的问题。"
+    "Changelog": "0.7.55.2509：新增保留双存档循环，修复开箱位置不合适时长时间原地重试的问题。",
+    "TestingAssemblyVersion": "0.7.2509.01",
+    "TestingDalamudApiLevel": 15,
+    "TestingChangelog": "U 宫测试版 0.7.2509.01。基于正式版 0.7.55.2509，新增正统优雷卡单人远程自由探索，含 20 份普通层底图、开箱重试及 30 层龙头阵处理。建议先备份配置，测试时请留意走位。遇到异常请记录时间和楼层，在面板导出 U 宫日志。",
+    "DownloadLinkTesting": "https://raw.githubusercontent.com/yuanzil1243-oss/DalamudPlugins/main/dist/NewFolder3/testing/0.7.2509.01/NewFolder3.zip"
   }
 ]

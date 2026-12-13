@@ -14,7 +14,15 @@ https://raw.githubusercontent.com/yuanzil1243-oss/DalamudPlugins/main/pluginmast
 - [安装包](dist/NewFolder3/0.7.55.2509/NewFolder3.zip) · [完整源码包](dist/NewFolder3/0.7.55.2509/NewFolder3-source.zip) · [扩展壳包](dist/NewFolder3/0.7.55.2509/NewFolder3-overlay.zip)
 - [源码目录](NewFolder3/) · [开发说明](docs/开发说明.md) · [构建校验](dist/NewFolder3/0.7.55.2509/BUILDINFO.json) · [第三方声明](docs/第三方声明.md)
 
-作者 John Smith / Yuzi；[原作者仓库](https://github.com/transparent-duck/NewFolder3)。U宫实验身份不进入本库链。
+作者 John Smith / Yuzi；[原作者仓库](https://github.com/transparent-duck/NewFolder3)。独立的 NewFolder3ULab 不进入本库链。
+
+## 可选测试版 · U 宫 0.7.2509.01
+
+在卫月插件安装器里右键 **NewFolder3**，勾选「接收测试版」后刷新并更新。仍用 `/newfolder3` 打开面板。测试版与正式版共用配置，请先备份。未勾选的用户继续使用正式版。
+
+[测试说明与切回方法](docs/U宫测试版-0.7.2509.01.md) · [测试版源码](dist/NewFolder3/testing/0.7.2509.01/NewFolder3-source.zip) · [校验文件](dist/NewFolder3/testing/0.7.2509.01/SHA256SUMS.txt)
+
+## 历史版本
 
 旧 .83-final-local 的857个原文件保留于[历史隔离区](archive/README.md)，不参与当前安装和更新。旧dist版本保留。活动源码随官方.24同步移除废弃模块和旧依赖，安装包仅包含本版所需文件。
 
