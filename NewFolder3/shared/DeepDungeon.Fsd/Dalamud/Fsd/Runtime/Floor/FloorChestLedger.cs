@@ -18,6 +18,7 @@ internal sealed class ChestEntry(uint entityId, FloorChestKind kind)
     internal uint? PendingGoldOvercapSlotIndex;
     internal uint? PendingSilverOvercapStoneRowId;
     internal bool CapacityBlocked;
+    internal bool InteractionTimedOut;
     internal DateTime LastDispatch;
 }
 

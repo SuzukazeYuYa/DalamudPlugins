@@ -605,7 +605,7 @@ internal sealed class ObjectiveSiteDriver : IDisposable
                 FloorChestKind.Silver => policy.OpenSilver,
                 _ => policy.OpenBronze
             };
-            if (!enabled || entry.Resolved || entry.CapacityBlocked) continue;
+            if (!enabled || entry.Resolved || entry.InteractionTimedOut || entry.CapacityBlocked) continue;
             if (entry.Kind == FloorChestKind.Silver && !_silverSafe ||
                 entry.SeenSequence == evidence.RefreshSequence && !entry.Object.IsTargetable)
             {

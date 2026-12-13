@@ -87,6 +87,15 @@ internal partial class FsdEngine
             if (settings.StartFromHighestFloor)
                 ImGui.TextWrapped($"普通下底從 {OrdinaryDescentPolicy.HighestStartFloor(settings.DungeonId)} 層新建；已有存檔則從目前進度續打。新建起點須已解鎖。");
             DrawExternalSaveSelection(running);
+            var prefs = settings.GetPreferences(_configuration, effectiveMode);
+            if (prefs.KeepSave && prefs.Cycles == 2 &&
+                (_currentInDeepDungeon || _useExternalSave && _externalSelected is { } first &&
+                    _externalSlots.Any(s => s.Index != first.Index && s.Empty)))
+            {
+                ImGui.BeginDisabled(running);
+                DrawSecondSaveStart(settings.DungeonId, settings.DungeonId == 1 ? 200 : 100, prefs);
+                ImGui.EndDisabled();
+            }
         }
     }
 
@@ -195,31 +204,44 @@ internal partial class FsdEngine
         if (ImGui.Checkbox("保留存檔##fsf_keep", ref keep))
         {
             preferences.KeepSave = keep;
-            if (keep) { preferences.Cycles = 1; preferences.Infinite = false; }
+            if (keep)
+            {
+                preferences.Cycles = TaskContinuationPolicy.RetainedCycles(preferences.Cycles);
+                preferences.Infinite = false;
+            }
             _configuration.Save();
         }
         ImGui.EndDisabled();
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip("完成本輪後退本保檔並停止；失敗也保檔停止。啟動前可修改。");
+            ImGui.SetTooltip("到達目標後保留存檔。啟動前可設定次數。");
         ImGui.SameLine();
+        bool preparedOnly = !_configuration.Farming.RelicMaterial && !_configuration.Farming.FreeExploration &&
+            _configuration.Farming.Mode is FarmingMode.Aetherpool or FarmingMode.HoardDiscovery;
         ImGui.BeginDisabled(keep);
         bool infinite = _ddHost?.FsdActive == true ? _ddHost.Infinite : preferences.Infinite;
         int cycles = _ddHost?.FsdActive == true ? _ddHost.TargetLoops : preferences.Cycles;
+        if (keep)
+        {
+            infinite = false;
+            cycles = preparedOnly ? 1 : TaskContinuationPolicy.RetainedCycles(cycles);
+        }
         bool changed = ImGui.Checkbox("無限循環##fsf_inf", ref infinite);
         ImGui.SameLine();
-        ImGui.BeginDisabled(infinite);
+        ImGui.EndDisabled();
+        ImGui.BeginDisabled(infinite || keep && (running || preparedOnly));
         ImGui.SetNextItemWidth(90);
         changed |= ImGui.InputInt("循環次數##fsf_loops", ref cycles);
         ImGui.EndDisabled();
         if (changed)
         {
-            cycles = Math.Max(1, cycles);
+            cycles = keep ? Math.Clamp(cycles, 1, 2) : Math.Max(1, cycles);
             preferences.Cycles = cycles;
             preferences.Infinite = infinite;
             _configuration.Save();
             _ddHost?.SetCycleTargets(cycles, infinite);
         }
-        ImGui.EndDisabled();
+        if (keep && !preparedOnly)
+            ImGui.TextWrapped("1 次保留目前存檔；2 次依次完成兩個存檔。另一檔已達標就結束，團滅且無法進入才刪除該檔重建。");
     }
 
     public FsdControlResult StartSelectedFarming(FsdStartRequest request)

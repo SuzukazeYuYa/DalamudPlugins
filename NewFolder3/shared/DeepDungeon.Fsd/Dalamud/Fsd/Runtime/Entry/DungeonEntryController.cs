@@ -18,7 +18,7 @@ internal sealed class DungeonEntryController : IDisposable
     private readonly DungeonData _dungeon;
     private readonly int _requestedFloor, _preferredSlot;
     private readonly PreparedSaveBinding? _prepared;
-    private readonly bool _verifyOnly;
+    private readonly bool _verifyOnly, _strictSlot;
     private EntranceWindowCleanup _cleanup = new();
     private EntryDispatchGate _dispatch = new(InteractionTiming.GetTransitionRetryMilliseconds());
     private RunContext? _context;
@@ -36,15 +36,16 @@ internal sealed class DungeonEntryController : IDisposable
     public int SourceSlot => _bound?.Index ?? -1;
 
     public DungeonEntryController(DungeonData dungeon, int floor, int preferredSlot = 0,
-        PreparedSaveBinding? prepared = null, bool verifyOnly = false)
+        PreparedSaveBinding? prepared = null, bool verifyOnly = false, bool strictSlot = false)
     {
-        if ((prepared?.ContinuationResultFloor != null || prepared?.FailedAttemptFloor != null) && !verifyOnly)
+        if ((prepared?.InspectSlot != null || prepared?.ContinuationResultFloor != null || prepared?.FailedAttemptFloor != null) && !verifyOnly)
             throw new ArgumentException("續打結果綁定只能用於只讀驗證。", nameof(prepared));
         _dungeon = dungeon;
         _requestedFloor = floor;
         _preferredSlot = preferredSlot;
         _prepared = prepared;
         _verifyOnly = verifyOnly;
+        _strictSlot = strictSlot;
     }
 
     public void Prepare(RunContext context)
@@ -160,7 +161,7 @@ internal sealed class DungeonEntryController : IDisposable
             }
             else if (_bound == null)
             {
-                var candidates = ui.Slots.Where(slot => slot.Empty && slot.Enterable).ToArray();
+                var candidates = ui.Slots.Where(slot => slot.Empty && slot.Enterable && (!_strictSlot || slot.Index == _preferredSlot)).ToArray();
                 if (candidates.Length == 0) return Fail("存檔列表沒有可用空槽，無法新建。");
                 _bound = candidates.FirstOrDefault(slot => slot.Index == _preferredSlot, candidates[0]);
             }

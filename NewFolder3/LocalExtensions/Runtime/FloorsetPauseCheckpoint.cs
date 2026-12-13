@@ -3,7 +3,7 @@ using DeepDungeon.Fsd.Core;
 
 namespace DeepDungeon.Fsd.Runtime;
 
-public enum FloorsetResumeKind { ContinueSave, RestartCycle, ReusePrepared }
+public enum FloorsetResumeKind { ContinueSave, RestartCycle, ReusePrepared, SwitchSlot }
 
 public sealed record FloorsetPauseCheckpoint(ulong Character, uint Job, FarmingPlan Plan,
     FloorsetResumeKind Kind, SaveSlotSnapshot? Slot, int CompletedCycles, int Failures)
@@ -15,6 +15,8 @@ public sealed record FloorsetPauseCheckpoint(ulong Character, uint Job, FarmingP
             Plan.TargetCycles < 1 || !Plan.Infinite && CompletedCycles >= Plan.TargetCycles ||
             Plan.ExternalSave && (Plan.ExternalSaveCharacter != Character || Plan.ExternalSaveJob != Job))
             return false;
+        if (Kind == FloorsetResumeKind.SwitchSlot)
+            return TaskContinuationPolicy.Dual(Plan) && CompletedCycles == 1 && Slot is { Index: 0 or 1, Empty: true, StartFloor: 0 };
         if (Kind == FloorsetResumeKind.RestartCycle)
             return Slot == null && !Plan.ReusesSave && !TaskContinuationPolicy.PreserveSave(Plan);
         if (Slot is not { Index: 0 or 1, Empty: false, Enterable: true, RowFingerprint.Length: 64 } slot ||
@@ -39,7 +41,7 @@ public static class FloorsetPausePolicy
             return false;
         if (plan.ExternalSave && !plan.ManagedContinuation && (plan.ReusesSave || plan.Infinite || plan.TargetCycles != 1)) return false;
         if (!TaskContinuationPolicy.IsValidManagedPlan(plan)) return false;
-        if (plan.KeepSave && (plan.Infinite || plan.TargetCycles != 1)) return false;
+        if (plan.KeepSave && (plan.Infinite || plan.TargetCycles != 1 && !TaskContinuationPolicy.Dual(plan))) return false;
         if (plan.RelicMaterial) return RelicFarmingPolicy.IsValid(plan);
         if (plan.FreeExploration)
             return plan.Mode == FarmingMode.DeepProgression && plan.SaveUse == SaveUse.Create &&
@@ -62,7 +64,8 @@ public static class FloorsetPausePolicy
     }
 
     public static bool HasNextCycle(FarmingPlan plan, int completed) =>
-        !TaskContinuationPolicy.PreserveSave(plan) && (plan.Infinite || completed < plan.TargetCycles);
+        (TaskContinuationPolicy.Dual(plan) || !TaskContinuationPolicy.PreserveSave(plan)) &&
+        (plan.Infinite || completed < plan.TargetCycles);
 }
 
 internal sealed record LocalPauseRequest(int CompletedCycles,

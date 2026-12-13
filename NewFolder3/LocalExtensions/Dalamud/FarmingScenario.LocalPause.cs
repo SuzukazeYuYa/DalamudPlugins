@@ -62,6 +62,13 @@ internal sealed partial class FarmingScenario
             FinishPause(ctx, "本組與原定收尾已完成；任務已結束，沒有待繼續的循環。");
             return true;
         }
+        if (session.PendingSecondSlot is { } next)
+        {
+            var marker = new SaveSlotSnapshot(next, true, 0, "");
+            string? issue = request.Persist(FloorsetResumeKind.SwitchSlot, marker, completed, session.Failures);
+            FinishPause(ctx, issue ?? "第一檔完成，繼續時將重新讀取另一檔。", issue != null);
+            return true;
+        }
         var kind = session.Plan.ReusesSave ? FloorsetResumeKind.ReusePrepared : FloorsetResumeKind.RestartCycle;
         SaveSlotSnapshot? slot = session.Plan.ReusesSave ? session.Source.Pinned : null;
         string? error = request.Persist(kind, slot, completed, session.Failures);

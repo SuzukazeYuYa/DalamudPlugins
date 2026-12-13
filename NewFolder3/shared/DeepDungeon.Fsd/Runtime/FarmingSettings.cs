@@ -56,4 +56,5 @@ public class FarmingPreferences
     public bool Infinite { get; set; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool KeepSave { get; set; }
+    public int SecondSaveStart { get; set; }
 }

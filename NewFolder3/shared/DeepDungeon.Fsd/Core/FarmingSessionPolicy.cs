@@ -23,6 +23,9 @@ public static class FarmingSessionPolicy
 
     private static FarmingSessionDecision DecideMode(FarmingPlan plan, in FarmingAttemptResult result)
     {
+        if (TaskContinuationPolicy.Dual(plan) && plan.Mode == FarmingMode.Hoard &&
+            result.EntryFloor < plan.StartFloor && result.DutyCompleted && !result.DutyFailed && !result.Aborted)
+            return new(false, result.EntryFloor + 10, false, false, string.Empty);
         if (plan.RelicMaterial) return RelicFarmingPolicy.Decide(plan, result);
         if (plan.FreeExploration) return FreeExplorationPolicy.Decide(plan, result);
         bool ownsSave = TaskContinuationPolicy.CanDeleteSave(plan);

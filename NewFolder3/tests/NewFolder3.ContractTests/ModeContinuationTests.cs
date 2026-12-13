@@ -15,6 +15,54 @@ internal static class ModeContinuationTests
     {
         int count = 0;
         void Check(string name, Action test) { test(); count++; Console.WriteLine("  ok  mode-continuation-" + name); }
+        Check("retained-two-distinct-slots-and-second-save-routing", () =>
+        {
+            var settings = Settings(4, "free");
+            var prefs = settings.Farming.GetFreeExplorationPreferences();
+            prefs.KeepSave = true;
+            prefs.Cycles = 2;
+            prefs.SecondSaveStart = 21;
+            prefs.EndFloor = 90;
+            var plan = Create(settings, 51);
+            Assert(TaskContinuationPolicy.Dual(plan));
+            var clear = FarmingSessionPolicy.Decide(plan, new(81, true, false, false, false));
+            Assert(clear.CountCycle && !clear.DeleteOwnedSave && !clear.StopAfterAttempt);
+            var empty = new SaveSlotSnapshot(0, true, 0, "");
+            Assert(SecondSavePolicy.Decide(plan, empty, out int start) == SecondSaveAction.Create && start == 21);
+            var fresh = plan with { ManagedContinuation = false, ExternalSave = false, StartFloor = 31 };
+            Assert(SecondSavePolicy.Decide(fresh, empty, out start) == SecondSaveAction.Create && start == 31);
+            var other = Slot(0, 11);
+            Assert(SecondSavePolicy.Decide(plan, other, out start) == SecondSaveAction.Resume && start == 11);
+            Assert(FarmingSessionPolicy.Decide(plan, new(11, true, false, false, false)).NextFloor == 21);
+            Assert(SecondSavePolicy.Decide(plan, Slot(0, 91), out _) == SecondSaveAction.Complete);
+            Assert(SecondSavePolicy.Decide(plan, other with { Enterable = false }, out _) == SecondSaveAction.Stop);
+            var failed = other with { Enterable = false, FailedRun = true };
+            Assert(SecondSavePolicy.Decide(plan, failed, out start) == SecondSaveAction.Rebuild && start == 71);
+            Assert(SecondSavePolicy.CanRebuild(plan, failed, [failed, Slot(1, 91)]));
+            Assert(!SecondSavePolicy.CanRebuild(plan, failed, [other, Slot(1, 91)]));
+            Assert(!SecondSavePolicy.CanRebuild(plan, failed, [failed with { RowFingerprint = new string('B', 64) }, Slot(1, 91)]));
+            var paused = new FloorsetPauseCheckpoint(123, 31, plan, FloorsetResumeKind.SwitchSlot, empty, 1, 0);
+            Assert(paused.IsValid() && !(paused with { CompletedCycles = 0 }).IsValid());
+            var resumed = new FarmingSession(plan);
+            resumed.QueueSecondSave(1 - paused.Slot!.Value.Index);
+            Assert(resumed.PendingSecondSlot == 0);
+            resumed.SelectSecondSave(empty, 21, true);
+            Assert(resumed.RequiredEmptySlot == 0 && resumed.NextFloor == 21 && resumed.OwnedSlot == -1);
+            var forward = new FarmingSession(fresh, 0);
+            forward.QueueSecondSave(0);
+            Assert(forward.PendingSecondSlot == 1);
+            Assert(SecondSavePolicy.Decide(plan, other with { Enterable = false, CompletedRun = true }, out _) == SecondSaveAction.Complete);
+            var session = new FarmingSession(plan, 1);
+            session.QueueSecondSave(1);
+            Assert(session.PendingSecondSlot == 0 && session.OwnedSlot == -1);
+            var reader = new PreparedSaveBinding { InspectSlot = 0 };
+            Assert(reader.Observe([Slot(1, 91), other], out var found, out _) && found == other);
+            Assert(!reader.Observe([other, other], out _, out _));
+            session.SelectSecondSave(other, 11, false);
+            Assert(session.PrepareSource().Observe([Slot(1, 91), other], out var bound, out _) && bound == other);
+            Assert(!session.Source.Observe([Slot(1, 91), failed], out _, out _));
+            Assert(FloorsetPausePolicy.HasNextCycle(plan, 1) && !FloorsetPausePolicy.HasNextCycle(plan, 2));
+        });
         foreach (uint dungeon in new uint[] { 1, 2, 4 })
         {
             int max = dungeon == 1 ? 200 : 100;

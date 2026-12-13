@@ -86,7 +86,8 @@ internal partial class FsdEngine
     {
         if (_localPauseCheckpoint is { } checkpoint)
             ImGui.TextWrapped($"本組暫停紀錄 · {checkpoint.Plan.DisplayName} · " +
-                (checkpoint.Slot is { } slot ? $"存檔 {slot.Index + 1}，第 {slot.StartFloor} 層" : "繼續時開始下一輪") +
+                (checkpoint.Kind == FloorsetResumeKind.SwitchSlot ? $"繼續時核對存檔 {checkpoint.Slot!.Value.Index + 1}" :
+                 checkpoint.Slot is { } slot ? $"存檔 {slot.Index + 1}，第 {slot.StartFloor} 層" : "繼續時開始下一輪") +
                 $" · 已完成 {checkpoint.CompletedCycles} 輪");
         else if (_localPauseRequest != null)
             ImGui.TextWrapped("已要求本組出本並完成原定收尾後暫停。");
@@ -170,15 +171,19 @@ internal partial class FsdEngine
         var session = new FarmingSession(checkpoint.Plan)
             { InitialGripExchangeChecked = checkpoint.Kind == FloorsetResumeKind.ContinueSave };
         session.RestoreLocalFailureCount(checkpoint.Failures);
-        if (checkpoint.Slot is { } slot)
+        if (checkpoint.Kind == FloorsetResumeKind.SwitchSlot)
+            session.QueueSecondSave(1 - checkpoint.Slot!.Value.Index);
+        else if (checkpoint.Slot is { } slot)
             session.RestoreCheckpoint(slot, checkpoint.Failures, checkpoint.Character,
                 ConsumeLocalPauseCheckpoint, reason => _localPauseIssue = reason);
+        if (TaskContinuationPolicy.Dual(checkpoint.Plan) && checkpoint.CompletedCycles == 1)
+            session.SecondSave = true;
         string? mapKey = DetailedMapUsagePolicy.ScenarioKey(checkpoint.Plan);
         bool started = TryStartOutsideDutyFsd(() => CreateLocalFarmingScenario(session),
             checkpoint.Plan.TargetCycles, checkpoint.Plan.Infinite, mapKey, out error,
             resumePausedProgression: true, completedLoops: checkpoint.CompletedCycles);
         // A fresh cycle has no previous save to pin. Consume before the first framework entry tick.
-        if (started && checkpoint.Kind == FloorsetResumeKind.RestartCycle && ConsumeLocalPauseCheckpoint() is { } consumeError)
+        if (started && checkpoint.Kind is (FloorsetResumeKind.RestartCycle or FloorsetResumeKind.SwitchSlot) && ConsumeLocalPauseCheckpoint() is { } consumeError)
         { _ddHost?.StopFsd("local-pause-consume-failed"); return new(false, consumeError); }
         return new(started, started ? null : error);
     }

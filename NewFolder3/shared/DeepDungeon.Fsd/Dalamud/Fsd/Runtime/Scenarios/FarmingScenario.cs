@@ -28,7 +28,7 @@ internal sealed partial class FarmingScenario(FarmingSession session) : IScenari
     public bool ShouldLoop => !_aborted && !_stopAfterAttempt;
     public bool CountsAsCycle { get; private set; }
     public bool RecoversDutyFailure => _recoverFailure;
-    public bool RequiresDutyCompletionEvent => !session.Plan.ReusesSave && !_recoverFailure && !_aborted;
+    public bool RequiresDutyCompletionEvent => !_secondAlreadyComplete && !session.Plan.ReusesSave && !_recoverFailure && !_aborted;
 
     public void Initialize(RunContext context)
     {
@@ -65,6 +65,7 @@ internal sealed partial class FarmingScenario(FarmingSession session) : IScenari
             _complete = true;
             return;
         }
+        if (!_entered && session.PendingSecondSlot.HasValue && !PrepareSecondSave(ctx, framework)) return;
         if (!_entered && !TryInitialGripExchange(ctx, framework)) return;
         if (!_entered && !TryEnterDuty(ctx)) return;
         if (ctx.Duty.StateReadFailed || ctx.Duty.IsTransitioning || DutyState.IsClientTransitioning) return;
@@ -193,6 +194,15 @@ internal sealed partial class FarmingScenario(FarmingSession session) : IScenari
         _stopAfterAttempt = decision.StopAfterAttempt;
         _recoverFailure = decision.RecoverFailure;
         session.CompleteAttempt(decision, ctx.HoardDiscoveries);
+        if (CountsAsCycle && TaskContinuationPolicy.Dual(session.Plan) && !session.SecondSave)
+        {
+            if (session.OwnedSlot is < 0 or > 1)
+            {
+                FinishPause(ctx, "無法確認第一個存檔，已停止。", error: true);
+                return;
+            }
+            session.QueueSecondSave(session.OwnedSlot);
+        }
         if (TryPauseAfterCleanup(ctx)) return;
         if (session.PersistPause != null)
         {
@@ -298,7 +308,8 @@ internal sealed partial class FarmingScenario(FarmingSession session) : IScenari
             else
             {
                 _creatingSave = true;
-                _entry = new(_dungeon, session.NextFloor, preferredSlot: 0);
+                _entry = new(_dungeon, session.NextFloor, preferredSlot: session.RequiredEmptySlot ?? 0,
+                    strictSlot: session.RequiredEmptySlot.HasValue);
             }
             _entry.Prepare(ctx);
         }
@@ -328,6 +339,7 @@ internal sealed partial class FarmingScenario(FarmingSession session) : IScenari
             }
             session.MarkResumed();
         }
+        if (session.SecondSave) session.Source.ReleaseCheckpointPin();
         BeginDuty(ctx, entry.Floor);
         return true;
     }
@@ -379,6 +391,7 @@ internal sealed partial class FarmingScenario(FarmingSession session) : IScenari
         _verification?.Dispose();
         _continuationVerification?.Dispose();
         _failureVerification?.Dispose();
+        _secondReader?.Dispose();
         _exit?.Dispose();
         _gripFlow?.Dispose();
         _context = null;

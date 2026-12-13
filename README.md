@@ -1,6 +1,6 @@
 # Yuzi · Dalamud 插件库
 
-当前发布 **NewFolder3 0.7.55.2507**，基于官方 .25，附对应源码、扩展壳与校验文件。
+当前发布 **NewFolder3 0.7.55.2509**，基于官方 .25，附对应源码、扩展壳与校验文件。
 
 卫月第三方库链保持：
 
@@ -8,11 +8,11 @@
 https://raw.githubusercontent.com/yuanzil1243-oss/DalamudPlugins/main/pluginmaster.json
 ```
 
-妖宫 21–30 层、31–40 层详细底图均更新至 `2026-12-09.1`，本版修复「强化与兑换」运行中的详细地图面板报错。
+妖宫 21–30 层、31–40 层详细底图均更新至 `2026-12-09.1`，本版新增保留双存档循环，修复开箱位置不合适时长时间原地重试的问题。
 
-- [使用说明](docs/使用说明.md) · [发布说明](docs/发布说明-0.7.55.2507.md)
-- [安装包](dist/NewFolder3/0.7.55.2507/NewFolder3.zip) · [完整源码包](dist/NewFolder3/0.7.55.2507/NewFolder3-source.zip) · [扩展壳包](dist/NewFolder3/0.7.55.2507/NewFolder3-overlay.zip)
-- [源码目录](NewFolder3/) · [开发说明](docs/开发说明.md) · [构建校验](dist/NewFolder3/0.7.55.2507/BUILDINFO.json) · [第三方声明](docs/第三方声明.md)
+- [使用说明](docs/使用说明.md) · [发布说明](docs/发布说明-0.7.55.2509.md)
+- [安装包](dist/NewFolder3/0.7.55.2509/NewFolder3.zip) · [完整源码包](dist/NewFolder3/0.7.55.2509/NewFolder3-source.zip) · [扩展壳包](dist/NewFolder3/0.7.55.2509/NewFolder3-overlay.zip)
+- [源码目录](NewFolder3/) · [开发说明](docs/开发说明.md) · [构建校验](dist/NewFolder3/0.7.55.2509/BUILDINFO.json) · [第三方声明](docs/第三方声明.md)
 
 作者 John Smith / Yuzi；[原作者仓库](https://github.com/transparent-duck/NewFolder3)。U宫实验身份不进入本库链。
 

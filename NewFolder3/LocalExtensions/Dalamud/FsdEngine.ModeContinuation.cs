@@ -18,7 +18,7 @@ internal partial class FsdEngine
         var mode = settings.RelicMaterial ? FarmingMode.Hoard
             : dungeon == 4 ? settings.Mode : FarmingMode.DeepProgression;
         var p = settings.GetPreferences(_configuration, mode);
-        int cycles = p.KeepSave ? 1 : Math.Max(1, p.Cycles);
+        int cycles = p.KeepSave ? TaskContinuationPolicy.RetainedCycles(p.Cycles) : Math.Max(1, p.Cycles);
         bool infinite = !p.KeepSave && p.Infinite;
         var targets = new FarmingTargets(p.BandedEnabled == true, p.OpenGold, p.OpenSilver, p.OpenBronze);
         if (settings.RelicMaterial)
@@ -47,6 +47,7 @@ internal partial class FsdEngine
         plan = TaskContinuationPolicy.WithRetention(ConfigureGripExchange(plan!), p.KeepSave) with
         {
             ExternalSave = true, ManagedContinuation = true, ContinuationStartFloor = currentEntry,
+            SecondSaveStart = p.KeepSave && cycles == 2 ? p.SecondSaveStart : 0,
             ExternalSaveCharacter = character, ExternalSaveJob = job
         };
         return TaskContinuationPolicy.ValidateMode(plan, currentEntry, out error);
