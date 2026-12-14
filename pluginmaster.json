@@ -19,9 +19,9 @@
     "IsHide": false,
     "IsTestingExclusive": false,
     "Changelog": "0.7.55.2509：新增保留双存档循环，修复开箱位置不合适时长时间原地重试的问题。",
-    "TestingAssemblyVersion": "0.7.2509.09",
+    "TestingAssemblyVersion": "0.7.2509.12",
     "TestingDalamudApiLevel": 15,
-    "TestingChangelog": "U 宫测试版 0.7.2509.09。自由探索保留 1 或 2 份存档时，团灭不计次，优先从原组续打。确认本次存档失败且无法再进入时，会删除该失败档并在原槽重开，直到达标。第二份失败不动已达标的第一份。存档状态不明时保档停止。已通过离线检查，待实战验证。",
-    "DownloadLinkTesting": "https://raw.githubusercontent.com/yuanzil1243-oss/DalamudPlugins/main/dist/NewFolder3/testing/0.7.2509.09/NewFolder3.zip"
+    "TestingChangelog": "U 宫测试版 0.7.2509.12。禁用 NF3 主动多拉，保留外部循环。修复正统骑士旋转挥打避让，追怪原地停滞时尝试侧移、退回和绕路。合入普通层提速、资源与宝箱策略、90 层射线走位、99 层传送和 100 层领奖出本核验。已通过离线检查，待实战验证。",
+    "DownloadLinkTesting": "https://raw.githubusercontent.com/yuanzil1243-oss/DalamudPlugins/main/dist/NewFolder3/testing/0.7.2509.12/NewFolder3.zip"
   }
 ]

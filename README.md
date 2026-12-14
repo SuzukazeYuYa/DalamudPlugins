@@ -16,11 +16,11 @@ https://raw.githubusercontent.com/yuanzil1243-oss/DalamudPlugins/main/pluginmast
 
 作者 John Smith / Yuzi；[原作者仓库](https://github.com/transparent-duck/NewFolder3)。独立的 NewFolder3ULab 不进入本库链。
 
-## 可选测试版 · U 宫 0.7.2509.09
+## 可选测试版 · U 宫 0.7.2509.12
 
 在卫月插件安装器里右键 **NewFolder3**，勾选「接收测试版」后刷新并更新。仍用 `/newfolder3` 打开面板。测试版与正式版共用配置，请先备份。未勾选的用户继续使用正式版。
 
-[测试说明与切回方法](docs/U宫测试版-0.7.2509.09.md) · [测试版源码](dist/NewFolder3/testing/0.7.2509.09/NewFolder3-source.zip) · [校验文件](dist/NewFolder3/testing/0.7.2509.09/SHA256SUMS.txt)
+[测试说明与切回方法](docs/U宫测试版-0.7.2509.12.md) · [测试版源码](dist/NewFolder3/testing/0.7.2509.12/NewFolder3-source.zip) · [校验文件](dist/NewFolder3/testing/0.7.2509.12/SHA256SUMS.txt)
 
 ## 历史版本
 
