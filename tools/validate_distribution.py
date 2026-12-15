@@ -111,9 +111,10 @@ for entry in feed:
 
     if 'testing' in channels[name]:
         version=entry['TestingAssemblyVersion']
-        require(re.fullmatch(r'0[.]7[.][0-9]{4}[.][0-9]{2}', version), 'Invalid U testing version')
+        mirror = version == entry['AssemblyVersion']
+        require(mirror or re.fullmatch(r'0[.]7[.][0-9]{4}[.][0-9]{2}', version), 'Invalid U testing version')
         numeric=tuple(map(int,version.split('.')))
-        require(numeric > tuple(map(int,entry['AssemblyVersion'].split('.'))), 'Test must be newer than stable')
+        require(mirror or numeric > tuple(map(int,entry['AssemblyVersion'].split('.'))), 'Independent test must be newer than stable')
         directory=ROOT/'dist'/name/'testing'/version
         index=directory/'BUILDINFO.json'
         require(channels[name]['testing']['buildInfo']==index.relative_to(ROOT).as_posix(), 'Testing path mismatch')
@@ -126,6 +127,8 @@ for entry in feed:
         archives={}
         for kind,filename in [('package',name+'.zip'),('sourcePackage',name+'-source.zip')]:
             record=test[kind]
+            if mirror:
+                require(record['sha256']==info[kind]['sha256'], 'Same-version channels must have identical '+kind)
             path=directory/filename
             require(record['file']==filename and path.stat().st_size==record['bytes'] and
                     digest(path.read_bytes())==record['sha256'], 'Bad testing artifact: '+filename)
@@ -144,7 +147,7 @@ for entry in feed:
         libs={k:digest(v) for k,v in binary.items() if k.endswith('.dll')}
         require(set(libs)==expected_dlls and libs==test['testedRuntimeDlls'], 'Testing runtime mismatch')
         summary=json.loads(binary['package-manifest.json'])
-        require(summary['version']==version and summary['channel']=='testing' and
+        require(summary['version']==version and (summary==package_manifest if mirror else summary['channel']=='testing') and
                 summary['files']=={k:digest(v) for k,v in binary.items()
                 if k not in {'package-manifest.json','SHA256SUMS.txt'}}, 'Bad testing package manifest')
         maps={PurePosixPath(k).name:digest(v) for k,v in src.items() if k.startswith('Modules/EurekaOrthos/FloorMaps/')

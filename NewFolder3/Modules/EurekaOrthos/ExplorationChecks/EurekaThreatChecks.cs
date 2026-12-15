@@ -12,11 +12,19 @@ internal static class EurekaThreatChecks
         Check(EurekaThreatPolicy.IsRoomPriority(3,1106,77,12203,12,12) &&
             !EurekaThreatPolicy.IsRoomPriority(3,1106,77,12203,12,13) &&
             !EurekaThreatPolicy.IsRoomPriority(3,1106,80,12203,12,12), "same-room giant priority");
-        Check(EurekaThreatPolicy.IsSecondaryPull(3,1108,94,15971,12223) &&
-            EurekaThreatPolicy.IsSecondaryPull(3,1108,97,15971,12223) &&
-            !EurekaThreatPolicy.IsSecondaryPull(3,1108,97,15971,12231) &&
-            !EurekaThreatPolicy.IsSecondaryPull(3,1108,99,15971,12223) &&
-            !EurekaThreatPolicy.IsSecondaryPull(3,1108,94,15970,12222), "ordinary drone only in final set");
+        foreach (int floor in Enumerable.Range(91, 8))
+            Check(EurekaThreatPolicy.AvoidVoluntaryPull(3,1108,floor,15971,12223) &&
+                !EurekaThreatPolicy.IsSecondaryPull(3,1108,floor,15971,12223) &&
+                !EurekaThreatPolicy.PreferPull(3,1108,floor,12223) &&
+                EurekaThreatPolicy.IsTimedPull(3,1108,floor,15971,12223) &&
+                EurekaThreatPolicy.NeedsPullSteel(3,1108,floor,15971,12223) &&
+                !EurekaThreatPolicy.AvoidVoluntaryPull(3,1108,floor,15971,12231),
+                $"Orthodrone only via timed fallback on U{floor}, mining drone unchanged");
+        Check(!EurekaThreatPolicy.IsTimedPull(3,1108,99,15971,12223) &&
+            !EurekaThreatPolicy.IsTimedPull(4,1108,94,15971,12223) &&
+            !EurekaThreatPolicy.IsTimedPull(3,1107,94,15971,12223) &&
+            EurekaThreatPolicy.IsSecondaryPull(3,1107,87,15970,12222) &&
+            !EurekaThreatPolicy.IsSecondaryPull(3,1108,94,15970,12222), "drone floor and dungeon isolation");
         Check(!EurekaThreatPolicy.IsRoomPriority(3,1108,95,12230,17,18) &&
             !EurekaThreatPolicy.IsRoomPriority(3,1108,95,12230,-1,-1) &&
             EurekaThreatPolicy.IsRoomPriority(3,1108,95,12227,17,17) &&

@@ -17,7 +17,7 @@ public static class EurekaThreatPolicy
     public static string? TargetHint(uint name, uint cast) => (name, cast) switch
     {
         (12223, 32873) => "自动火炮，横向离开直线",
-        (12223, _) => "正统无人机死后会爆炸，尽快离开尸体 10 米外",
+        (12223, _) => "正统无人机禁止常规主动接战，死后会爆炸，尽快离开尸体 10 米外",
         (12229, _) => "魔科学射线α，绕开正面大扇形",
         (12231, 33200) => "魔科学炮，立即绕到背后",
         (12231, _) => "采掘无人机连续四次狂奔击退，留意身后与巡逻怪",
@@ -80,7 +80,7 @@ public static class EurekaThreatPolicy
     // Knights stay on the same list until the gaze fix is verified in game.
     // Orthos Leech and Orthos Ice Sprite are excluded in the 51–59 territory.
     public static bool AvoidVoluntaryPull(uint dungeon, uint territory, int floor, uint baseId, uint nameId) =>
-        FinalSet(dungeon, territory, floor) && (nameId is 12232 or 12235) ||
+        FinalSet(dungeon, territory, floor) && (nameId is 12223 or 12232 or 12235) ||
         dungeon == 3 && ((territory == 1107 && floor is >= 81 and <= 89 &&
                 (baseId, nameId) == (15964, 12216)) ||
             (territory == 1106 && floor is >= 71 and <= 79 && (baseId, nameId) == (15947, 12209)) ||
@@ -97,12 +97,11 @@ public static class EurekaThreatPolicy
         CanWaitForPull(dungeon, territory, floor) && AvoidVoluntaryPull(dungeon, territory, floor, baseId, nameId);
 
     public static bool IsSecondaryPullFloor(uint dungeon, uint territory, int floor) =>
-        dungeon == 3 && territory == 1107 && floor is >= 81 and <= 89 || FinalSet(dungeon, territory, floor);
+        dungeon == 3 && territory == 1107 && floor is >= 81 and <= 89;
 
     public static bool IsSecondaryPull(uint dungeon, uint territory, int floor, uint baseId, uint nameId) =>
-        IsSecondaryPullFloor(dungeon, territory, floor) && (territory == 1108
-            ? (baseId, nameId) == (15971, 12223)
-            : (baseId, nameId) is (15958, 12212) or (15970, 12222));
+        IsSecondaryPullFloor(dungeon, territory, floor) &&
+        (baseId, nameId) is (15958, 12212) or (15970, 12222);
 
     // Eligibility and protection are independent. Abyss stays ahead of the timed list.
     public static bool NeedsPullSteel(uint dungeon, uint territory, int floor, uint baseId, uint nameId) =>
