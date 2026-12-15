@@ -23,7 +23,12 @@ public static class EncounterCatalog
         995 => [0x34EA], 1038 => [0x387C, 0x3870, 0x38C9], 772 => [0x2251],
         1281 => [0x460D], 1282 => [0x485C], 1283 => [0x4609], 1284 => [0x460B],
         1285 => [0x4872], 1286 => [0x49DE], 1287 => [0x484C], 1288 => [0x485D],
-        1289 => [0x48F5], 1290 or StandalonePt99Territory => [0x48EA], _ => []
+        1289 => [0x48F5], 1290 or StandalonePt99Territory => [0x48EA],
+#if NEWFOLDER3_U_MODULE
+        _ => EurekaEncounterCatalog.Bosses(territory)
+#else
+        _ => []
+#endif
     };
 
     public static bool Supports(ushort territory, uint oid) => Bosses(territory).Contains(oid);
@@ -58,6 +63,9 @@ public static class EncounterCatalog
         0x485D => new Pt80Encounter(),
         0x48F5 => new Pt90Encounter(),
         0x48EA => new Pt99Encounter(),
+#if NEWFOLDER3_U_MODULE
+        _ when EurekaEncounterCatalog.Create(oid) is { } eureka => eureka,
+#endif
         _ => throw new ArgumentOutOfRangeException(nameof(oid))
     };
 }

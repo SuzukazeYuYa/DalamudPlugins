@@ -82,6 +82,10 @@ public sealed partial class Plugin : IDalamudPlugin, IDisposable
 
             _configuration = LocalConfigurationUpgrade.Load(pluginInterface, pluginLog);
             _configuration.Initialize(pluginInterface);
+#if NEWFOLDER3_U_MODULE
+            _configuration.InitializeEurekaShellPreferences();
+            DeepDungeon.Fsd.Core.EurekaOrthos.EurekaRuntime.Enabled = true;
+#endif
             triggerCounters = _configuration.TriggerCounters;
             DeleteLegacyRejectedUploads(pluginInterface.GetPluginConfigDirectory(), pluginLog);
             _accessGate = NewFolder3BuildProfile.CreateAccessGate(pluginInterface, pluginLog);
@@ -158,6 +162,9 @@ public sealed partial class Plugin : IDalamudPlugin, IDisposable
                 tryAuthorizeFsdStart: _accessGate.TryAuthorizeFsdStart,
                 fsdStartDenialNoticeProvider: () => _accessGate.FsdStartDenialNotice);
             _application = application;
+#if NEWFOLDER3_U_MODULE
+            yAxisController.EurekaRunActive = () => _application.IsRunActive;
+#endif
             application.AttachTriggerCounters(_configuration.TriggerCounters!);
 
             localSpeed = new LocalSpeedController(_configuration,
@@ -169,6 +176,9 @@ public sealed partial class Plugin : IDalamudPlugin, IDisposable
             antiDisplacement = new AntiDisplacementController(_configuration, clientState, condition,
                 objectTable, sigScanner, interop, pluginLog);
             _antiDisplacement = antiDisplacement;
+#if NEWFOLDER3_U_MODULE
+            _application.SetEurekaDisplacementProtection(antiDisplacement.IsActiveFor);
+#endif
             forcedMovement = new ForcedMovementController(_configuration, clientState, condition,
                 objectTable, sigScanner, interop, pluginLog);
             _forcedMovement = forcedMovement;
@@ -265,6 +275,9 @@ public sealed partial class Plugin : IDalamudPlugin, IDisposable
         try { _application.Update(framework); }
         catch { _localSpeed.RevokeForHostError(); _antiDisplacement.RevokeForHostError(); _forcedMovement.RevokeForHostError(); throw; }
         finally { FlushTriggerCounters(); }
+#if NEWFOLDER3_U_MODULE
+        _yAxis.UpdateEurekaHeight(_application);
+#endif
         _yAxis.Update(_application.CurrentDeepDungeonState);
         _communityEvidenceCollector?.ObserveRunState(
             _application.IsRunActive,
@@ -300,6 +313,9 @@ public sealed partial class Plugin : IDalamudPlugin, IDisposable
         try { _antiDisplacement.Dispose(); }
         finally { _forcedMovement.Dispose(); }
         _localSpeed.Dispose();
+#if NEWFOLDER3_U_MODULE
+        DeepDungeon.Fsd.Core.EurekaOrthos.EurekaRuntime.Enabled = false;
+#endif
         _yAxis.Dispose();
         try { _application.Dispose(); } finally { _configuration.TriggerCounters?.Dispose(); }
         _communityEvidenceCollector?.Dispose();

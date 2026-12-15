@@ -1,3 +1,4 @@
+using System.Numerics;
 using DeepDungeon.Fsd.Core;
 using DeepDungeon.Fsd.Runtime;
 
@@ -225,11 +226,59 @@ internal static class ExitReceiptTests
             });
         Check("native-vocabulary-preserves-unrelated-prompt-protection", () =>
         {
-            Assert(!ExitConfirmationPolicy.CanConfirmNativeExit(3, 100, true, false, true, false, true));
+            Assert(!ExitConfirmationPolicy.CanConfirmNativeExit(3, 100, true, false, true, true, true));
+            Assert(!ExitConfirmationPolicy.CanConfirmNativeExit(3, 99, true, false, true, false, true));
+            Assert(ExitConfirmationPolicy.CanConfirmNativeExit(3, 100, true, false, true, false, true));
             foreach (string prompt in new[] { "", "确定要删除存档吗？", nativePrompts.First() + "额外文字" })
                 Assert(ExitConfirmationPolicy.Classify(prompt, dutyPrompt, restPrompts, nativePrompts, true) == ExitUiKind.Unknown);
             Assert(ExitConfirmationPolicy.Classify(dutyPrompt, dutyPrompt, restPrompts, nativePrompts, false) == ExitUiKind.DutyConfirmation);
             Assert(ExitConfirmationPolicy.Classify(restPrompts.Single(), dutyPrompt, restPrompts, nativePrompts, false) == ExitUiKind.RestConfirmation);
+        });
+        var rest = new RestExitRecovery();
+        var portal = new Vector3(-10.056f,-.534f,149.981f);
+        var waiting = portal + new Vector3(1.8f,.2f,0);
+        RestExitMove At(long t, Vector3? p=null, ulong id=13) =>
+            rest.Next(t,"rest",id,p ?? waiting,portal);
+        Check("rest-recovery-starts-only-after-interaction", () =>
+        {
+            Assert(At(0).Step == RestExitStep.Approach && At(30000).Step == RestExitStep.Approach);
+            rest.Attempt(30000);
+            for (int i=1; i<=4; i++) rest.Attempt(30000+i*440);
+            Assert(At(31999).Step == RestExitStep.Approach);
+            Assert(At(32000).Step == RestExitStep.Face);
+            Assert(At(32250).Step == RestExitStep.Approach);
+        });
+        Check("rest-recovery-tightens-range", () =>
+        {
+            var close = At(34000);
+            Assert(close.Step == RestExitStep.Close && !close.Range.HasArrived(waiting,portal));
+            Assert(close.Range.HasArrived(portal+Vector3.UnitX*.5f,portal));
+        });
+        Check("rest-recovery-waypoint-is-stable-and-returns", () =>
+        {
+            var side = At(36000);
+            Assert(side.Step == RestExitStep.Side && side.CancelPrevious);
+            Assert(At(36200,portal).Target == side.Target && side.Target != portal);
+            var back = At(36700,side.Target);
+            Assert(back.Step == RestExitStep.Return && back.Target == portal && back.CancelPrevious);
+            Assert(At(37200,portal).Step == RestExitStep.Approach);
+        });
+        Check("rest-recovery-alternates-and-times-out", () =>
+        {
+            rest.Attempt(37200);
+            var other = At(43200);
+            Assert(other.Step == RestExitStep.Side && other.Target.Z < portal.Z);
+            Assert(At(45400).Step == RestExitStep.Return);
+            Assert(At(48400).Step == RestExitStep.Approach);
+        });
+        Check("rest-recovery-resets-on-portal-change-or-ui", () =>
+        {
+            rest.Attempt(48400);
+            Assert(At(54500).Step == RestExitStep.Side);
+            Assert(At(54600,id:17).Step == RestExitStep.Approach);
+            rest.Attempt(54600);
+            rest.Reset();
+            Assert(At(65000,id:17).Step == RestExitStep.Approach);
         });
         return count;
     }

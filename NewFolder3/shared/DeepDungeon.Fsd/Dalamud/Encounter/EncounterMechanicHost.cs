@@ -106,7 +106,9 @@ public sealed partial class EncounterMechanicHost : IEncounterSource, IDisposabl
             if (_castLocations?.Failure is { } castFailure) throw new InvalidOperationException(castFailure);
             var frame = MechanicWorldSampler.Capture(_castLocations, now, _context.Displacements, _eventBuffer);
             frame = frame with { Events = _actorObservations.Append(frame, frame.Events) };
+            EnrichOptionalFrame(ref frame, floor);
             _context.Update(frame);
+            ObserveOptionalFrame(frame);
             _lastObservation = now;
             var identity = (territory, frame.LocalPlayerId, _context.BossId);
             if (frame.Events.Length != 0 || identity != _lastIdentity || _lastActive != _context.Active || now >= _nextPublication ||
@@ -150,6 +152,9 @@ public sealed partial class EncounterMechanicHost : IEncounterSource, IDisposabl
             }
         }
     }
+
+    partial void EnrichOptionalFrame(ref EncounterWorldFrame frame, (uint Dungeon, byte Floor) floor);
+    partial void ObserveOptionalFrame(EncounterWorldFrame frame);
 
     private static unsafe (uint Dungeon, byte Floor) ReadStableDeepDungeonFloor()
     {

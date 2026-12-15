@@ -15,7 +15,8 @@ public static class FreeExplorationPolicy
 {
     public static int[] NewSaveStarts(uint dungeon) => dungeon switch
     {
-        1 => [1, 51], 2 => [1, 21], 4 => [1, 21, 31, 51, 71], _ => []
+        1 => [1, 51], 2 => [1, 21], 4 => [1, 21, 31, 51, 71],
+        _ => ExtensionDungeonCatalog.TryGet(dungeon, out var definition) ? definition.NewSaveStarts.ToArray() : []
     };
 
     public static bool TryCreate(uint dungeon, int start, int end, int cycles, bool infinite,
@@ -26,7 +27,7 @@ public static class FreeExplorationPolicy
         plan = null;
         int max = dungeon == 1 ? 200 : 100;
         if (blindSearchEndFloor == 0) blindSearchEndFloor = max;
-        error = dungeon is not (1 or 2 or 4) ? "不支援此地宮。"
+        error = !ExtensionDungeonCatalog.Supports(dungeon) ? "不支援此地宮。"
             : start < 1 || start > max - 9 || start % 10 != 1 ? "起點須為可入場的十層組起點。"
             : !external && !NewSaveStarts(dungeon).Contains(start) ? "此樓層不是原版可新建起點；其他起點須選擇對應已有存檔。"
             : end < start + 9 || end > max || end % 10 != 0 ? $"終點須為起點之後的十層組末，且不超過 {max} 層。"
@@ -55,6 +56,8 @@ public static class FreeExplorationPolicy
         if (plan.EndFloor is not { } end || end < plan.StartFloor + 9 || end > plan.MaxFloor || end % 10 != 0 ||
             result.EntryFloor < TaskContinuationPolicy.MinimumFloor(plan) || result.EntryFloor + 9 > end || result.EntryFloor % 10 != 1)
             return new(false, result.EntryFloor, false, false, "自由探索層段不符；保留存檔並停止。");
+        if (result.DutyFailed && !result.Aborted && !result.DutyCompleted && TaskContinuationPolicy.RetryRetainedSave(plan))
+            return new(false, result.EntryFloor, false, true, string.Empty);
         if (TaskContinuationPolicy.PreserveSave(plan) && (result.DutyFailed || result.Aborted))
             return new(false, result.EntryFloor, false, false, "已有存檔未正常完成；保檔停止，不自動重開。");
         if (result.Aborted)

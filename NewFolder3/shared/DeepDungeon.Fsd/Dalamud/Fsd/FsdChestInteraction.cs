@@ -58,8 +58,28 @@ namespace DeepDungeon.Fsd.Dalamud
 			return false;
 		}
 
+#if NEWFOLDER3_U_MODULE
+        internal Func<bool>? AllowEurekaBandedDispatch { get; set; }
+#endif
+
         internal NavigationRange Range => new(Math.Clamp(configuration.NecromancerChestInteractDistance, 0.5f, 2f));
-        internal static bool SilverSafe => Service.LocalPlayer is { } player && player.CurrentHp >= player.MaxHp * 0.85;
+        internal static bool SilverSafe => Service.LocalPlayer is { } player &&
+#if NEWFOLDER3_U_MODULE
+            (EurekaSilverAccess() ?? (player.CurrentHp >= player.MaxHp * 0.85));
+
+        private static unsafe bool? EurekaSilverAccess()
+        {
+            if (!DeepDungeon.Fsd.Core.EurekaOrthos.EurekaRuntime.Enabled ||
+                Service.ClientState.TerritoryType is < 1099 or > 1108) return null;
+            var framework = FFXIVClientStructs.FFXIV.Client.Game.Event.EventFramework.Instance();
+            var dd = framework == null ? null : framework->GetInstanceContentDeepDungeon();
+            return dd == null ? null : DeepDungeon.Fsd.Core.EurekaOrthos.EurekaHeightPolicy.SilverAccess(
+                dd->DeepDungeonId, Service.ClientState.TerritoryType, dd->Floor,
+                Runtime.Navigation.CombatPositionNavigation.CurrentYOffset);
+        }
+#else
+            player.CurrentHp >= player.MaxHp * 0.85;
+#endif
 
         internal static bool IsAllowedChest(FloorChestKind? kind, RunOptions opts) => !opts.DiscoveryOnly && kind switch
         {
@@ -72,6 +92,11 @@ namespace DeepDungeon.Fsd.Dalamud
 
         internal bool TryDispatch(FloorObjectEvidence target, FloorChestKind? kind, DateTime now, ref DateTime lastDispatch)
         {
+#if NEWFOLDER3_U_MODULE
+            if (EurekaSilverAccess() == false) return false; // +14 cannot reach any coffer.
+            if (kind == null && GameState.DungeonCatalog.TryGetByTerritoryId(Service.ClientState.TerritoryType, out var dungeon) &&
+                dungeon.DutyDungeonId == 3 && AllowEurekaBandedDispatch?.Invoke() != true) return false;
+#endif
             var opts = options.Current;
             bool aggressive = opts.LocalAggressiveChestInteraction ?? configuration.AggressiveChestInteraction;
             if (now - lastDispatch < InteractionTiming.GetRetryInterval(aggressive) ||

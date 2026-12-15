@@ -79,7 +79,8 @@ internal partial class FsdEngine
                 _configuration.Farming.GetRelicStartFloor(), p.Cycles, p.Infinite,
                 new(p.BandedEnabled == true, p.OpenGold, p.OpenSilver, p.OpenBronze), out var plan, out var error))
             return new(false, error);
-        plan = TaskContinuationPolicy.WithRetention(ConfigureGripExchange(plan!), p.KeepSave);
+        if (!ExtensionDungeonExecution.ValidateStart(dungeon, out error)) return new(false, error);
+        plan = ExtensionDungeonExecution.BindIdentity(TaskContinuationPolicy.WithRetention(ConfigureGripExchange(plan!), p.KeepSave));
         var session = new FarmingSession(plan);
         string? key = DetailedMapUsagePolicy.ScenarioKey(plan);
         bool started = TryStartOutsideDutyFsd(() => CreateLocalFarmingScenario(session), plan.TargetCycles, plan.Infinite, key, out error);

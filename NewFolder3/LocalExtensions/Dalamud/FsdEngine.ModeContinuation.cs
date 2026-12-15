@@ -13,6 +13,7 @@ internal partial class FsdEngine
     {
         plan = null;
         error = "請選擇與目前存檔相同的地宮。";
+
         var settings = _configuration.Farming;
         if (settings.DungeonId != dungeon) return false;
         var mode = settings.RelicMaterial ? FarmingMode.Hoard
@@ -30,7 +31,7 @@ internal partial class FsdEngine
         else if (settings.FreeExploration)
         {
             var free = settings.GetFreeExplorationPreferences();
-            int restart = TaskContinuationPolicy.HighestStartAtOrBelow(dungeon, free.EndFloor);
+            int restart = TaskContinuationPolicy.FreeRestartFloor(dungeon, free.EndFloor, free.StartFloor);
             if (!FreeExplorationPolicy.TryCreate(dungeon, restart, free.EndFloor, cycles, infinite,
                 targets, free.AggressiveChestInteraction, false, out plan, out error,
                 free.BlindSearchRangeEnabled, free.BlindSearchStartFloor, free.BlindSearchEndFloor, free.NoBlindSearch)) return false;
@@ -55,6 +56,7 @@ internal partial class FsdEngine
 
     private FsdControlResult StartModeContinuation(FarmingPlan plan, SaveSlotSnapshot? source)
     {
+        if (!ExtensionDungeonExecution.ValidateStart(plan.DungeonId, out var moduleError)) return new(false, moduleError);
         var session = new FarmingSession(plan, source?.Index ?? -1) { InitialGripExchangeChecked = true };
         if (source is { } selected)
             session.RestoreCheckpoint(selected, 0, plan.ExternalSaveCharacter,

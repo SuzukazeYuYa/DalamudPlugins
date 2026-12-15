@@ -11,7 +11,7 @@ public sealed partial class FarmingSettings
 
     public FarmingPreferences GetCurrentDutyChestPreferences(uint dungeonId)
     {
-        if (dungeonId is not (1 or 2 or 4))
+        if (!ExtensionDungeonCatalog.Supports(dungeonId))
             throw new ArgumentOutOfRangeException(nameof(dungeonId));
         CurrentDutyChestProfiles ??= new();
         if (CurrentDutyChestProfiles.TryGetValue(dungeonId, out var saved) && saved != null)

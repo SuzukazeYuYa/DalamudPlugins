@@ -8,7 +8,7 @@ public readonly record struct FloorIdentity(uint Territory, uint Dungeon, int Fl
 /// <summary>Host observation only. Unknown/transitioning data can never authorize speed.</summary>
 public readonly record struct SpeedContext(
     FloorIdentity Identity, bool Ready, bool InDuty, bool InDeepDungeon,
-    bool CanWalk, FloorKind Kind, string Reason);
+    bool CanWalk, FloorKind Kind, string Reason, bool EmergencyFerocity = false);
 
 public readonly record struct SpeedRequest(
     bool Enabled, bool RunActive, bool Paused, bool ExternalModifiersAcknowledged,
@@ -28,10 +28,14 @@ public static class SpeedPolicy
         value >= MinimumMultiplier && value <= MaximumMultiplier;
 
     public static bool IsEligibleFloor(in SpeedContext context) => context.Ready && context.CanWalk &&
-        context.InDeepDungeon && context.InDuty && context.Kind is FloorKind.Normal or FloorKind.Result &&
+        context.InDeepDungeon && context.InDuty &&
+        (context.Kind is FloorKind.Normal or FloorKind.Result || IsFerocityFloor(context)) &&
         DeepDungeonFloors.TryRange(context.Identity.Territory, out uint expected, out int first, out int last) &&
         context.Identity.Dungeon == expected && context.Identity.Floor >= first && context.Identity.Floor <= last &&
         DeepDungeonFloors.Classify(expected, context.Identity.Floor) == context.Kind;
+
+    private static bool IsFerocityFloor(in SpeedContext context) => context.EmergencyFerocity &&
+        context.Identity is { Territory: 1105, Dungeon: 3, Floor: 70 } && context.Kind == FloorKind.Boss;
 
     public static SpeedDecision Decide(in SpeedRequest request, in SpeedContext context,
         bool contextStable)
@@ -43,7 +47,7 @@ public static class SpeedPolicy
         if (!context.Ready || !context.CanWalk) return new(false, 1, context.Reason);
         if (!IsEligibleFloor(context))
             return new(false, 1, "Boss／副本外／未知层：已撤销，等待普通层或最终奖励层");
-        if (!contextStable) return new(false, 1, "等待区域／楼层状态稳定 500ms");
+        if (!contextStable && !context.EmergencyFerocity) return new(false, 1, "等待区域／楼层状态稳定 500ms");
         return new(request.Multiplier != 1, request.Multiplier,
             request.Multiplier != 1 ? "已授权目标倍率及直接起步；实际效果待游戏验证" : "1.00 倍：原生目标值，直接起步", true);
     }
@@ -146,7 +150,7 @@ public sealed class ContextStability
         if (previous is not { } old || old.Identity != current.Identity ||
             old.Ready != current.Ready || old.CanWalk != current.CanWalk ||
             old.InDuty != current.InDuty || old.InDeepDungeon != current.InDeepDungeon ||
-            old.Kind != current.Kind)
+            old.Kind != current.Kind || old.EmergencyFerocity != current.EmergencyFerocity)
         {
             previous = current;
             stableSince = now;

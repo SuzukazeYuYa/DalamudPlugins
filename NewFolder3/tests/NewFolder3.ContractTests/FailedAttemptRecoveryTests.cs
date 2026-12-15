@@ -18,7 +18,7 @@ internal static class FailedAttemptRecoveryTests
             evidence with { ResultRecognized = false }, evidence with { Completed = true }, evidence with { Failed = true } })
             Check("reject-incomplete-stale-alive-success-or-duplicate-" + count,
                 () => Assert(!FailedAttemptRecoveryPolicy.ShouldObserveFailure(e)));
-        foreach (uint dungeon in new uint[] { 1, 2, 4 })
+        foreach (uint dungeon in new uint[] { 1, 2, 4 }.Concat(ExtensionDungeonCatalog.AdditionalIds()))
         {
             foreach (string mode in new[] { "progression", "ordinary", "free" })
                 Check("native-enterable-save-retried-" + dungeon + "-" + mode, () =>
@@ -46,13 +46,16 @@ internal static class FailedAttemptRecoveryTests
                     var restart = FailedAttemptRecoveryPolicy.Reconcile(plan, decision, verified);
                     Assert(restart.DeleteOwnedSave && restart.RecoverFailure && !restart.CountCycle && restart.NextFloor == start);
                 });
-            Check("retention-cannot-be-overridden-" + dungeon, () =>
+            Check("retention-retries-failed-row-" + dungeon, () =>
             {
                 var plan = new FarmingPlan(FarmingMode.DeepProgression, SaveUse.Create, 1, 1, false, false, true, true, false)
                     { DungeonId = dungeon, KeepSave = true };
                 var decision = FarmingSessionPolicy.Decide(plan, new(11, false, true, false, false));
                 Assert(FailedAttemptRecoveryPolicy.Reconcile(plan, decision, Slot(0, 11)) == decision);
-                Assert(decision.StopAfterAttempt && !decision.DeleteOwnedSave && !decision.RecoverFailure);
+                Assert(!decision.StopAfterAttempt && !decision.DeleteOwnedSave && decision.RecoverFailure);
+                var failed = Slot(0, 15) with { Enterable = false, FailedRun = true };
+                var restart = FailedAttemptRecoveryPolicy.Reconcile(plan, decision, failed);
+                Assert(restart.DeleteOwnedSave && restart.RecoverFailure && !restart.CountCycle && restart.NextFloor == 1);
             });
             Check("relic-retries-enterable-save-" + dungeon, () =>
             {

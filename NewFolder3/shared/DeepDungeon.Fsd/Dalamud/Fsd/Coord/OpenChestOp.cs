@@ -12,6 +12,10 @@ internal sealed class OpenChestOp(uint entityId, FloorChestLedger ledger, Vector
     internal uint EntityId => entityId;
     private ChestTargetVerb? _arrived;
     private bool _attempted;
+#if NEWFOLDER3_U_MODULE
+    internal bool Orthos { get; init; }
+    private readonly DeepDungeon.Fsd.Core.EurekaOrthos.EurekaWorkStall approach = new();
+#endif
     private float _elapsed;
     private Vector3? _side;
     private bool _sideReached;
@@ -34,6 +38,22 @@ internal sealed class OpenChestOp(uint entityId, FloorChestLedger ledger, Vector
         if (Failure.HasValue) return OpStatus.Failed;
         if (entry.Kind == FloorChestKind.Silver && !FsdChestInteraction.SilverSafe || entry.CapacityBlocked)
             return OpStatus.PolicySkipped;
+#if NEWFOLDER3_U_MODULE
+        // The dispatch clock below cannot advance on an unreachable approach (U56).
+        // Only ordinary chests participate. Never abandon a revealed hoard or a live interaction.
+        if (Orthos &&
+            approach.Update(facts.PlayerPosition, facts.PassageOpen && !facts.InCombat && !facts.PlayerDead &&
+                facts.Evidence is { Available:true } && !_attempted && !ProtectsCommit &&
+                (native.LastNavFailure == "terrain-unreachable" ||
+                 !native.ChestRange.HasArrived(facts.PlayerPosition, entry.Position)),
+                authority.HeldDt, native.LastNavFailure == "terrain-unreachable" ? 6f : 12f))
+        {
+            // Keep this entity retired across room changes, as for an unresponsive interaction.
+            entry.InteractionTimedOut = true;
+            Failure = FailureKind.Unreachable;
+            return OpStatus.Failed;
+        }
+#endif
         if (facts.PlayerDead || facts.Evidence is not { Available: true } evidence) return OpStatus.Running;
         if (entry.SeenSequence != evidence.RefreshSequence)
         {

@@ -21,7 +21,7 @@ public static class ContinueExplorationPolicy
             : f.Transitioning ? "請等待載入或過場結束。"
             : !f.PlayerAlive || f.Character == 0 || f.Job == 0 ? "請等待角色存活且資料載入完成。"
             : !f.ObservationValid || !f.FloorClassified ? "等待可靠的地宮與樓層資料。"
-            : f.DungeonId is not (1 or 2 or 4) ? "此地宮尚未支援 FSD。"
+            : !ExtensionDungeonCatalog.Supports(f.DungeonId) ? "此地宮尚未支援 FSD。"
             : f.DungeonId != f.TerritoryDungeonId || f.Floor < 1 || f.Floor > maxFloor ||
                 f.RangeStart < 1 || f.RangeEnd > maxFloor || f.RangeEnd - f.RangeStart != 9 ||
                 f.RangeStart % 10 != 1 || f.Floor < f.RangeStart || f.Floor > f.RangeEnd
@@ -42,6 +42,7 @@ public static class OrdinaryDescentPolicy
     {
         1 => 51,
         2 => 21,
+        3 when ExtensionDungeonCatalog.Supports(3) => 21,
         4 => 71,
         _ => 0
     };

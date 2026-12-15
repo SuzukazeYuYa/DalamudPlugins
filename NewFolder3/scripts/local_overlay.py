@@ -16,6 +16,29 @@ import tempfile
 from local_version import ROOT, check, make_version
 
 HOOKS = {
+ 'YAxisAdjustController.cs',
+ 'shared/DeepDungeon.Fsd/Core/ResultAltarPolicy.cs',
+ 'shared/DeepDungeon.Fsd/Dalamud/Service.cs',
+ 'shared/DeepDungeon.Fsd/Dalamud/Encounter/EncounterMechanicHost.cs',
+ 'shared/DeepDungeon.Fsd/Dalamud/Encounter/MechanicActionGate.cs',
+ 'shared/DeepDungeon.Fsd/Dalamud/Fsd/FsdEngine.Bridge.cs',
+ 'shared/DeepDungeon.Fsd/Dalamud/Fsd/Coord/NavigationSurface.Planning.cs',
+ 'shared/DeepDungeon.Fsd/Dalamud/Fsd/Map/FloorMap.cs',
+ 'shared/DeepDungeon.Fsd/Dalamud/Fsd/Map/FloorMapSource.cs',
+ 'shared/DeepDungeon.Fsd/Dalamud/Fsd/Runtime/RunContext.cs',
+ 'shared/DeepDungeon.Fsd/Dalamud/Fsd/Runtime/Combat/CombatAssistPolicy.cs',
+ 'shared/DeepDungeon.Fsd/Dalamud/Fsd/Runtime/Entry/PtEntryText.cs',
+ 'shared/DeepDungeon.Fsd/Dalamud/Fsd/Runtime/Floor/EnemyChaseHelper.cs',
+ 'shared/DeepDungeon.Fsd/Dalamud/Fsd/Runtime/Floor/FloorExplorationController.ProgressionItems.cs',
+ 'shared/DeepDungeon.Fsd/Dalamud/Fsd/Runtime/Floor/FloorItemExecutor.cs',
+ 'shared/DeepDungeon.Fsd/Dalamud/Fsd/Runtime/Floor/FloorPhaseController.cs',
+ 'shared/DeepDungeon.Fsd/Dalamud/Fsd/Runtime/Floor/TerminalRoomController.cs',
+ 'shared/DeepDungeon.Fsd/MechanicRuntime/Hosting/EncounterPlanningSnapshot.cs',
+ 'shared/DeepDungeon.Fsd/MechanicRuntime/Hosting/EncounterWorldFrame.cs',
+ 'shared/DeepDungeon.Fsd/MechanicRuntime/Hosting/Encounters/DeepDungeonFloorEncounter.cs',
+ 'shared/DeepDungeon.Fsd/MechanicRuntime/Hosting/Encounters/EncounterCatalog.cs',
+ 'shared/DeepDungeon.Fsd/MechanicRuntime/Hosting/Encounters/EncounterContext.cs',
+
  'Configuration.cs','FsdWindow.cs','NewFolder3.csproj','NewFolder3.json','Plugin.cs','README.md','global.json',
  'shared/DeepDungeon.Fsd/Dalamud/Fsd/Runtime/Helpers/NativeDeepDungeonLogMessageSource.cs',
  'shared/DeepDungeon.Fsd/Dalamud/Fsd/Runtime/Helpers/ChatWatchers.cs',
@@ -83,8 +106,8 @@ def relative_files(root,folder):
         not any(part in ('bin','obj','artifacts','__pycache__') for part in p.relative_to(root).parts)]
 
 def additions(root):
-    files=[]
-    for folder in ('LocalExtensions','DetailedMaps','scripts','licenses','tests/NewFolder3.SpeedChecks','tests/NewFolder3.ForcedMovementChecks'):
+    files=[root/n for n in ['shared/DeepDungeon.Fsd/Core/UOrthosSilverChestOvercapPolicy.cs', 'shared/DeepDungeon.Fsd/MechanicRuntime/Hosting/Encounters/EurekaKnightFollowup.cs', 'tests/NewFolder3.ContractTests/OptionalDungeonEntryTests.cs', 'tests/NewFolder3.ContractTests/UOrthosSilverChestOvercapTests.cs']]
+    for folder in ('Modules','LocalExtensions','DetailedMaps','scripts','licenses','tests/NewFolder3.SpeedChecks','tests/NewFolder3.ForcedMovementChecks'):
         files += relative_files(root,folder)
     for name in ('本地扩展壳与更新规则.md','使用与换版说明.md','验收记录.md','聚魔柄循环移植与验收.md'):
         if (root/'docs'/name).is_file():files.append(root/'docs'/name)

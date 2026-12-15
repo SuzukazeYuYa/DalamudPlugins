@@ -21,6 +21,14 @@ internal partial class FsdEngine
     {
         try
         {
+            bool optionalHold = false;
+            SuspendOptionalGcdProtection(ref optionalHold);
+            if (optionalHold)
+            {
+                _gcdWatchdog.Reset();
+                gcdTriggerConfirmation?.Reset();
+                return;
+            }
             // Read live scene state before polling/native access, not the previous FSD snapshot.
             bool enabled = _configuration.Farming.GcdStallProtection;
             UpdateGcdTriggerObservation(enabled && IsGcdProtectionInDeepDungeon() && Service.LocalPlayer is { IsDead: false });
@@ -136,6 +144,8 @@ internal partial class FsdEngine
             RecordGcdDiagnostic("gcd-watchdog-error", new { error = ex.ToString(), disabledUntilToggle = true });
         }
     }
+
+    partial void SuspendOptionalGcdProtection(ref bool hold);
 
     private static bool IsGcdProtectionInDeepDungeon() =>
         Service.Condition[ConditionFlag.InDeepDungeon] && DeepDungeonHelper.IsInDeepDungeon() &&

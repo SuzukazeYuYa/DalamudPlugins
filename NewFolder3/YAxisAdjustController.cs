@@ -11,7 +11,7 @@ using System.Numerics;
 
 namespace NewFolder3;
 
-internal sealed unsafe class YAxisAdjustController : IDisposable
+internal sealed unsafe partial class YAxisAdjustController : IDisposable
 {
     private readonly Configuration _configuration;
     private readonly IObjectTable _objects;
@@ -25,11 +25,18 @@ internal sealed unsafe class YAxisAdjustController : IDisposable
     private float _overlayOffset = float.NaN;
     private string _overlayLabel = string.Empty;
 
+    private float EffectiveOffset =>
+#if NEWFOLDER3_U_MODULE
+        EffectiveEurekaOffset;
+#else
+        _configuration.MovementYSubtract;
+#endif
+
     internal float ActualYOffset
     {
         get
         {
-            float offset = _configuration.MovementYSubtract;
+            float offset = EffectiveOffset;
             return _hook is { IsEnabled: true } && float.IsFinite(offset) ? Math.Clamp(offset, -15f, 15f) : 0f;
         }
     }
@@ -48,7 +55,11 @@ internal sealed unsafe class YAxisAdjustController : IDisposable
         if (state.IsValid && !state.IsTransitioning && state.Revision != _lastPolicyRevision)
         {
             _lastPolicyRevision = state.Revision;
-            if (_configuration.AutoYAxisAdjustment &&
+            if (
+#if NEWFOLDER3_U_MODULE
+                !eurekaOwnsHeight &&
+#endif
+                _configuration.AutoYAxisAdjustment &&
                 DeepDungeonFloorClassifier.AutomaticYOffset(state) is float offset)
             {
                 if (offset != 0f && _configuration.MovementYDisableInParty && _party.Length > 1)
@@ -62,7 +73,7 @@ internal sealed unsafe class YAxisAdjustController : IDisposable
 
     private void UpdateHookState()
     {
-        float delta = _configuration.MovementYSubtract;
+        float delta = EffectiveOffset;
         if (!float.IsFinite(delta) || Math.Abs(delta) <= 0.0001f)
         {
             _hook?.Dispose();
@@ -104,7 +115,7 @@ internal sealed unsafe class YAxisAdjustController : IDisposable
                 if ((opcode == UpstreamOpcode.PositionUpdateOpcode || opcode == UpstreamOpcode.PositionUpdateInstanceOpcode) &&
                     _objects.LocalPlayer is { } player)
                     YAxisPacketAdjustment.TryAdjust(packet, opcode == UpstreamOpcode.PositionUpdateInstanceOpcode,
-                        _configuration.MovementYSubtract, player.Position);
+                        EffectiveOffset, player.Position);
             }
         }
         catch (Exception error)
@@ -127,7 +138,7 @@ internal sealed unsafe class YAxisAdjustController : IDisposable
 
     public void DrawOverlay()
     {
-        float offset = _configuration.MovementYSubtract;
+        float offset = EffectiveOffset;
         if (_disposed || !float.IsFinite(offset) || Math.Abs(offset) <= 0.0001f ||
             _objects.LocalPlayer is not { } player)
             return;

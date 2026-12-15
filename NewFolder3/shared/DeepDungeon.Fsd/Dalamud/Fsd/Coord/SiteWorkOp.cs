@@ -30,12 +30,17 @@ internal sealed class SiteWorkOp : FloorOperation
     private NavigateOp _nav;
     private float _dwellSec;
     private bool _dwelled;
+    private readonly bool orthos;
+#if NEWFOLDER3_U_MODULE
+    private readonly DeepDungeon.Fsd.Core.EurekaOrthos.EurekaWorkStall blindStall = new();
+#endif
     private long _evidenceAtDwell = -1;
     private DateTime _lastTickUtc = DateTime.MinValue;
 
-    internal SiteWorkOp(in ObjectiveSite site, SiteWorkToken token, Func<bool> hoardRevealed)
+    internal SiteWorkOp(in ObjectiveSite site, SiteWorkToken token, Func<bool> hoardRevealed, bool orthos = false)
         : base(ObjectiveFor(site.Kind), OpPriority, MaxNavAttempts)
     {
+        this.orthos = orthos;
         _site = site;
         _token = token;
         _hoardRevealed = hoardRevealed;
@@ -45,6 +50,7 @@ internal sealed class SiteWorkOp : FloorOperation
             roomProbe ? RoomProbeRange.Radius : CandidateRange.Radius);
     }
 
+    internal bool OrthosCandidate => orthos && _site.Kind == ObjectiveSiteKind.Candidate;
     internal SiteWorkToken Token => _token;
     internal string WorkKey => _token.Key;
     internal ObjectiveSiteKind SiteKind => _site.Kind;
@@ -75,12 +81,28 @@ internal sealed class SiteWorkOp : FloorOperation
         var isRoomProbe = _site.Kind is ObjectiveSiteKind.RoomProbe or ObjectiveSiteKind.PassageSearch;
         var range = isRoomProbe ? RoomProbeRange : CandidateRange;
         var needed = isRoomProbe ? IntelSettleSeconds : CandidateDwellSeconds;
+        if (orthos && facts.PassageOpen && _site.Kind == ObjectiveSiteKind.RoomProbe &&
+            _token.Key.EndsWith(":Discovery", StringComparison.Ordinal))
+            needed = .15f; // Still require a new observation from inside the room.
         var currentFloor = facts.Floor;
         var currentRoom = facts.RoomIndex;
         bool AtProbe(Vector3 position) => _site.BlindProbe is { } group
             ? group.Floor == currentFloor && _site.RoomIndex == currentRoom && group.Covers(position)
             : range.HasArrived(position, _site.Position);
         var inside = AtProbe(facts.PlayerPosition);
+#if NEWFOLDER3_U_MODULE
+        // A blind probe can also stall inside its dwell radius if fresh evidence never arrives.
+        // Give the real success postcondition precedence on the deadline tick.
+        bool expired = blindStall.Update(facts.PlayerPosition, OrthosCandidate && facts.PassageOpen &&
+            !facts.InCombat && !facts.PlayerDead && authority.MaskedDt == 0,
+            inside ? dt : authority.HeldDt, inside ? 10f : 6f);
+        if (expired && !inside)
+        {
+            Failure = FailureKind.Unreachable;
+            Claim = MoveClaim.None;
+            return OpStatus.Failed;
+        }
+#endif
         var exactReveal =
             _site.Kind is ObjectiveSiteKind.Hoard or ObjectiveSiteKind.HoardIndicator;
 
@@ -145,6 +167,14 @@ internal sealed class SiteWorkOp : FloorOperation
                 }
                 else if (!fresh)
                 {
+#if NEWFOLDER3_U_MODULE
+                    if (expired)
+                    {
+                        Failure = FailureKind.Unreachable;
+                        Claim = MoveClaim.None;
+                        return OpStatus.Failed;
+                    }
+#endif
                     Claim = MoveClaim.Hold(Priority);
                     return OpStatus.Running;
                 }

@@ -24,10 +24,25 @@ public static class TaskContinuationPolicy
 
     public static bool PreserveSave(FarmingPlan p) => p.KeepSave || p.ExternalSave && !p.ManagedContinuation;
     public static bool CanDeleteSave(FarmingPlan p) => !PreserveSave(p) && !p.ReusesSave && p.SaveUse == SaveUse.Create;
+    // Retention protects reached goals. A failed row still needs native verification before removal.
+    public static bool RetryRetainedSave(FarmingPlan p) =>
+        ExtensionDungeonCatalog.Supports(p.DungeonId) &&
+        p.KeepSave && !p.Infinite && p.TargetCycles is 1 or 2 && p.SaveUse == SaveUse.Create && !p.ReusesSave &&
+        !p.CurrentDutyOnly && !p.StopAfterFloor.HasValue && !p.HoldOnFailure && !p.HoldAfterClear &&
+        (!p.ExternalSave || p.ManagedContinuation) && IsValidManagedPlan(p) &&
+        (p.RelicMaterial ? RelicFarmingPolicy.IsValid(p) :
+         p.FreeExploration ? p.EndFloor is { } end && p.StartFloor > 0 &&
+             FreeExplorationPolicy.NewSaveStarts(p.DungeonId).Contains(p.StartFloor) && p.StartFloor+9 <= end :
+         p.Mode == FarmingMode.DeepProgression || p.Mode == FarmingMode.Hoard && p.DungeonId == 4);
     public static int MinimumFloor(FarmingPlan p) => Dual(p) && p.FreeExploration ? 1 : p.ManagedContinuation
         ? Math.Min(p.StartFloor, p.ContinuationStartFloor ?? p.StartFloor) : p.StartFloor;
     public static int HighestStartAtOrBelow(uint dungeon, int end) =>
         FreeExplorationPolicy.NewSaveStarts(dungeon).Where(x => x + 9 <= end).DefaultIfEmpty(0).Max();
+
+    // The active save has its own entry floor. A fresh U run follows the configured origin.
+    public static int FreeRestartFloor(uint dungeon, int end, int configured) =>
+        dungeon == 3 && FreeExplorationPolicy.NewSaveStarts(dungeon).Contains(configured) && configured + 9 <= end
+            ? configured : HighestStartAtOrBelow(dungeon, end);
 
     public static FarmingPlan WithRetention(FarmingPlan p, bool keep) => p with
     { KeepSave = keep, TargetCycles = keep ? (p.ReusesSave ? 1 : RetainedCycles(p.TargetCycles)) : p.TargetCycles, Infinite = !keep && p.Infinite };
@@ -41,7 +56,7 @@ public static class TaskContinuationPolicy
         if (p.FreeExploration)
             return p.Mode == FarmingMode.DeepProgression && p.SaveUse == SaveUse.Create &&
                 p.EndFloor is { } end && end <= p.MaxFloor && end % 10 == 0 &&
-                p.StartFloor == HighestStartAtOrBelow(p.DungeonId, end);
+                p.StartFloor > 0 && p.StartFloor == FreeRestartFloor(p.DungeonId, end, p.StartFloor);
         if (p.Mode == FarmingMode.DeepProgression)
             return p.SaveUse == SaveUse.Create && p.StartFloor ==
                 (p.OrdinaryDescent ? OrdinaryDescentPolicy.HighestStartFloor(p.DungeonId) : 1);
@@ -52,7 +67,7 @@ public static class TaskContinuationPolicy
 
     public static bool ValidateMode(FarmingPlan p, int entry, out string error)
     {
-        error = p.DungeonId is not (1 or 2 or 4) || entry < 1 || entry > p.TerminalEntryFloor || entry % 10 != 1
+        error = !ExtensionDungeonCatalog.SupportsPlan(p) || entry < 1 || entry > p.TerminalEntryFloor || entry % 10 != 1
             ? "目前地宮或樓層無法續打。"
             : p.CurrentDutyOnly || p.StopAfterFloor.HasValue || p.HoldOnFailure || p.HoldAfterClear
                 ? "此任務不能混用診斷或單組接管設定。"
@@ -72,6 +87,8 @@ public static class TaskContinuationPolicy
         FarmingSessionDecision decision)
     {
         if (!PreserveSave(p)) return decision;
+        if (r.DutyFailed && !r.Aborted && !r.DutyCompleted && decision.RecoverFailure && RetryRetainedSave(p))
+            return decision with { CountCycle = false, DeleteOwnedSave = false };
         if (r.DutyFailed || r.Aborted)
             return new(false, r.EntryFloor, false, false, "本輪未完成；保留存檔並停止。") { StopAfterAttempt = true };
         return decision with { DeleteOwnedSave = false, RecoverFailure = false,

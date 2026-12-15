@@ -16,6 +16,10 @@ internal partial class FsdEngine
         [FsdRotationProvider.RotationSolverReborn, FsdRotationProvider.WrathCombo,
          FsdRotationProvider.PromeRotation, FsdRotationProvider.InsertNameHere3, FsdRotationProvider.AEAssist, FsdRotationProvider.Custom];
     private static readonly string[] RotationProviderLabels = ["Rotation Solver Reborn", "Wrath Combo", "Prome Rotation", "InsertNameHere3", "AEAssist", "自訂"];
+#if NEWFOLDER3_U_MODULE
+    private const string BuiltInLabel = "内置地宫循环（实验）";
+    private static readonly string[] EurekaRotationLabels = [..RotationProviderLabels, BuiltInLabel];
+#endif
     private readonly string[] _recoveryPotionNames = new string[DungeonCatalog.All.Length];
     private readonly int?[] _recoveryPotionCounts = new int?[DungeonCatalog.All.Length];
 
@@ -52,8 +56,11 @@ internal partial class FsdEngine
             ImGui.TableSetupColumn("##Provider", ImGuiTableColumnFlags.WidthStretch, 1.4f);
             ImGui.TableSetupColumn("##Status", ImGuiTableColumnFlags.WidthFixed, ImGui.CalcTextSize("未安裝").X);
             DrawCompanionRow("Palantir", "", _palantirInstalled);
-            DrawCompanionRow("自動輸出", GetRotationProviderLabel(_configuration.Rotation.Provider), _configuration.Rotation.Provider switch
+            DrawCompanionRow("自動輸出", GetRotationProviderLabel(EffectiveRotation.Provider), EffectiveRotation.Provider switch
             {
+#if NEWFOLDER3_U_MODULE
+                FsdRotationProvider.EurekaBuiltIn => true,
+#endif
                 FsdRotationProvider.RotationSolverReborn => _rsrInstalled,
                 FsdRotationProvider.WrathCombo => _wrathInstalled,
                 FsdRotationProvider.PromeRotation => _promeInstalled,
@@ -100,6 +107,9 @@ internal partial class FsdEngine
 
     private static string GetRotationProviderLabel(FsdRotationProvider provider)
     {
+#if NEWFOLDER3_U_MODULE
+        if (provider == FsdRotationProvider.EurekaBuiltIn) return BuiltInLabel;
+#endif
         int index = Array.IndexOf(RotationProviderOptions, provider);
         return index >= 0 ? RotationProviderLabels[index] : "未選擇";
     }
@@ -109,15 +119,36 @@ internal partial class FsdEngine
         var settings = _configuration.Rotation;
         ImGui.Text("自動輸出");
         int provider = Array.IndexOf(RotationProviderOptions, settings.Provider);
-        ImGui.SetNextItemWidth(ImGui.GetFontSize() * 18);
-        if (ImGui.Combo("##FsdRotationProvider", ref provider, RotationProviderLabels, RotationProviderLabels.Length))
+        var labels = RotationProviderLabels;
+#if NEWFOLDER3_U_MODULE
+        if (EurekaRotationScope)
         {
-            settings.Provider = RotationProviderOptions[provider];
+            labels = EurekaRotationLabels;
+            if (settings.EurekaBuiltIn) provider = RotationProviderOptions.Length;
+        }
+#endif
+        ImGui.SetNextItemWidth(ImGui.GetFontSize() * 18);
+        ImGui.BeginDisabled(IsRunActive && labels != RotationProviderLabels);
+        if (ImGui.Combo("##FsdRotationProvider", ref provider, labels, labels.Length))
+        {
+#if NEWFOLDER3_U_MODULE
+            if (EurekaRotationScope) settings.EurekaBuiltIn = provider == RotationProviderOptions.Length;
+#endif
+            if ((uint)provider < RotationProviderOptions.Length) settings.Provider = RotationProviderOptions[provider];
             _configuration.Save();
         }
+        ImGui.EndDisabled();
+#if NEWFOLDER3_U_MODULE
+        if (EurekaRotationScope)
+        {
+            if (settings.EurekaBuiltIn)
+                ImGui.TextWrapped("内置地宫循环（实验）仅在 U 宫所有模式的黑魔法师（同步后 81–90 级）生效。请先关闭外部循环及其自动选敌。已暂停主动多拉，只对已接战且符合条件的怪物使用群攻。");
+            else ImGui.TextWrapped("内置地宫循环（实验）仅在 U 宫黑魔法师生效。外部循环自行管理群攻。NF3 不会主动多拉。");
+        }
+#endif
         if (provider < 0)
             ImGui.TextUnformatted("請重新選擇自動輸出插件。");
-        if (settings.Provider == FsdRotationProvider.Custom)
+        if (EffectiveRotation.Provider == FsdRotationProvider.Custom)
         {
             string on = settings.CustomEnableCommand ?? string.Empty;
             string off = settings.CustomDisableCommand ?? string.Empty;

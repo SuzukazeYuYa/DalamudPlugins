@@ -63,12 +63,13 @@ internal static class TerminalRewardAutoExit
         // LeaveMode, reward evidence, save ownership and cycle accounting remain upstream-owned.
         // The next host tick enters the normal exit flow; there is no extra completion count here.
         context.TerminalStayRequested = false;
-        context.StatusLine = "終局獎勵已確認領取；繼續正常退本，按原任務規則清理存檔及循環。";
+        context.StatusLine = context.OrthosBagBefore != null ? "已发现正统神典石，正常退出后核对入包。" :
+            "終局獎勵已確認領取；繼續正常退本，按原任務規則清理存檔及循環。";
         context.RecordDiagnostic?.Invoke("local-terminal-reward-auto-exit", new
         {
             facts.DungeonId, facts.Floor, externalSave = context.FarmingPlan!.ExternalSave,
             currentDutyOnly = context.FarmingPlan.CurrentDutyOnly,
-            rewardEvidence = "upstream-terminal-stay-with-rewards-confirmed"
+            rewardEvidence = context.OrthosBagBefore != null ? "orthos-awaiting-delivery" : "upstream-terminal-stay-with-rewards-confirmed"
         });
         Service.Log.Info("[LocalExtensions.TerminalReward] " + context.StatusLine);
         return decision.Action;

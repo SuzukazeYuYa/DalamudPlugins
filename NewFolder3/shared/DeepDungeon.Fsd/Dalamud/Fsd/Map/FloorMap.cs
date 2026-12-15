@@ -12,6 +12,8 @@ internal readonly record struct FloorMapKey(uint Dungeon, int Set, uint Territor
     internal static unsafe FloorMapKey? For(InstanceContentDeepDungeon* dd)
     {
         var kind = DeepDungeonFloorClassifier.Classify(dd->DeepDungeonId, dd->Floor);
+        // The fixed Orthos descent uses a recorded world route, not a random room bitmap.
+        if (dd->DeepDungeonId == 3 && dd->Floor == 100) return null;
         if (kind == DeepDungeonFloorKind.Boss)
             return dd->DeepDungeonId == 4 ? new(4, (dd->Floor - 1) / 10 + 1, Service.ClientState.TerritoryType, 3) : null;
         int layout = kind switch

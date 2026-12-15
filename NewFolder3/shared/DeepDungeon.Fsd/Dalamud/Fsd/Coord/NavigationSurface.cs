@@ -216,6 +216,47 @@ internal sealed partial class NavigationSurface : INavSurface, IDisposable
         var inputLocked = _observed.MovementLocked && !heldForDisplacement;
         var inputResumed = observedRelease || _inputLocked && !inputLocked;
         _inputLocked = inputLocked;
+        INavigationGrid? map = _mapProvider();
+        // Do not use a bitmap belonging to another region of this territory.
+        if (map is NavBitmap bitmap && !bitmap.ContainsWorld(playerPos)) map = null;
+#if NEWFOLDER3_U_MODULE
+        map ??= _eurekaLocalTerrain?.Invoke();
+        bool chaseDetour = PrepareEurekaChase(now, playerPos, snap, ref map, region, out var waypoint);
+        if (chaseDetour)
+        {
+            dest = waypoint;
+            arrivalRadius = .35f;
+            goal = new(dest, arrivalRadius);
+            region = null;
+            path = null;
+        }
+#endif
+        if (!ReferenceEquals(map, _observedMap))
+        {
+            _observedMap = map;
+            InvalidatePlanning(now);
+            DropRoute();
+        }
+#if NEWFOLDER3_U_MODULE
+        var eurekaSafetyMovement = CanPrioritizeEurekaMovement(snap, held);
+        var eurekaProbe = eurekaSafetyMovement && Service.LocalPlayer is { IsCasting: true }
+            ? _observed with { MovementLocked = false } : _observed;
+        if (DriveEurekaFerocity(snap, playerPos, eurekaProbe, now, speed, held)) return NavigationState.Moving;
+        if (DriveEurekaTwister(snap, playerPos, eurekaProbe, now)) return NavigationState.Moving;
+        if (DriveEurekaBoss30Line(snap, playerPos, dest, arrivalRadius, speed, map, eurekaProbe, now))
+            return NavigationState.Moving;
+        bool floorAvoiding = PrioritizeEurekaFloorEscape(new(now, _observed.Position,
+            new(dest.X, dest.Z), arrivalRadius, speed, map, snap) { PlayerHeight = playerPos.Y });
+        if (floorAvoiding)
+        {
+            // Neither region search nor prepared pursuit paths own movement during the cast.
+            region = null;
+            path = null;
+            if (!TryPrepareEurekaFloorEscape(snap!, map, now, ref dest, ref arrivalRadius))
+                return NavigationState.Moving;
+            goal = new(dest, arrivalRadius);
+        }
+#endif
         var targetChanged = goal.Replaces(_goal);
         _goal = goal;
         if ((targetChanged && region == null) || !ReferenceEquals(path, _preparedPath))
@@ -224,17 +265,16 @@ internal sealed partial class NavigationSurface : INavSurface, IDisposable
             if (region == null) DropRoute();
         }
         _preparedPath = path;
-        var map = _mapProvider();
-        // Do not use a bitmap belonging to another region of this territory.
-        if (map != null && !map.ContainsWorld(playerPos)) map = null;
-        if (!ReferenceEquals(map, _observedMap))
-        {
-            _observedMap = map;
-            InvalidatePlanning(now);
-            DropRoute();
-        }
         if (inputLocked)
         {
+#if NEWFOLDER3_U_MODULE
+            // Probe for a required move, but leave the native walk gate in control.
+            if (eurekaSafetyMovement && (floorAvoiding && map != null &&
+                EurekaFloorEscape.ShouldOwnMovement(snap!, _observed.Position, now, active: false) ||
+                _route != null && !constraintsChanged &&
+                _follower.CopyForPrediction().Step(eurekaProbe).Kind == NavigationCommandKind.Move))
+                PrioritizeEurekaMovement(now);
+#endif
             ReleaseDirect();
             Diag(now, "movement-locked");
             return NavigationState.Moving;
@@ -287,6 +327,10 @@ internal sealed partial class NavigationSurface : INavSurface, IDisposable
         _commandedTarget = new(command.Target.X, playerPos.Y, command.Target.Y);
         try
         {
+#if NEWFOLDER3_U_MODULE
+            if (eurekaSafetyMovement && command.Kind == NavigationCommandKind.Move)
+                PrioritizeEurekaMovement(now);
+#endif
             NativeNavigationOutput.Apply(_direct, command, playerPos);
             _issuedPlanId = _adoptedPlanId;
         }
@@ -311,6 +355,10 @@ internal sealed partial class NavigationSurface : INavSurface, IDisposable
         }
         if (_observed.MovementLocked || _observed.ForcedMovement)
         { Diag(now, _observed.ForcedMovement ? "native-displacement" : "movement-locked"); return NavigationState.Moving; }
+#if NEWFOLDER3_U_MODULE
+        if (floorAvoiding) { Diag(now, "u-floor-cast-hold"); return NavigationState.Moving; }
+        if (chaseDetour) { Diag(now, "u-chase-detour"); return NavigationState.Moving; }
+#endif
         var inside = snap == null || snap.Arena.Contains(new DeepDungeon.MechanicGeometry.WPos(playerPos.X, playerPos.Z) - snap.ArenaCenter);
         var arrived = region?.Holding ?? (inside && new DeepDungeon.Fsd.Core.NavigationRange(arrivalRadius).HasArrived(playerPos, dest));
         Diag(now, arrived ? "holding-in-range" : command.Kind == NavigationCommandKind.Complete ? "replanning" : "waiting-seg");
@@ -386,6 +434,12 @@ internal sealed partial class NavigationSurface : INavSurface, IDisposable
             if (active == _attackRegion) AttackSuspended?.Invoke();
             _activeRegion = null;
         }
+#if NEWFOLDER3_U_MODULE
+        eurekaTwisterDriving = false;
+        eurekaBoss40.Reset();
+        eurekaLineDriving = false;
+        eurekaBoss30.ResetLine();
+#endif
         if (_route != null || _direct.Enabled) Diag(DateTime.UtcNow, "cancel-requested");
         InvalidatePlanning(default);
         _preparedPath = null; _failure = null; _observedMap = null;
@@ -400,3 +454,4 @@ internal sealed partial class NavigationSurface : INavSurface, IDisposable
         _direct.AfterWalkInput = null; _direct.Dispose();
     }
 }
+

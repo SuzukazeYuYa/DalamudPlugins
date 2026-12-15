@@ -5,7 +5,6 @@ namespace DeepDungeon.Fsd.Dalamud;
 internal partial class FsdEngine
 {
     private AeOutputLease? _aeOutput;
-    private AeTargetSelectorDtr? _aeSelectorDtr;
     private readonly AeTargetSelectorReadback _aeSelectorVerification = new();
 
     private bool EnsureAeOutput()
@@ -16,7 +15,6 @@ internal partial class FsdEngine
         var setPull = Service.PluginInterface.GetIpcSubscriber<bool, object>("AEAssist.CombatRoutine.SetPullEnabled");
         if (!running.HasFunction || !pull.HasFunction || !setRunning.HasAction || !setPull.HasAction ||
             !HasRegisteredCommand(AeOutputLease.TargetSelectorDisableCommand)) return false;
-        _aeSelectorDtr ??= Service.PluginInterface.Create<AeTargetSelectorDtr>();
         _aeOutput ??= new(() => running.InvokeFunc(), () => pull.InvokeFunc(),
             value => setRunning.InvokeAction(value), value => setPull.InvokeAction(value),
             DisableAeTargetSelector);
@@ -41,7 +39,7 @@ internal partial class FsdEngine
 
     private void UpdateAeLifecycle()
     {
-        if (!IsRunActive || _configuration.Rotation.Provider != FsdRotationProvider.AEAssist ||
+        if (!IsRunActive || EffectiveRotation.Provider != FsdRotationProvider.AEAssist ||
             !_currentDeepDungeonState.IsInDuty || !_currentDeepDungeonState.IsInDeepDungeonTerritory)
         {
             RestoreAeOutput();
@@ -53,7 +51,7 @@ internal partial class FsdEngine
             _aeSelectorVerification.DeferIfPending(Environment.TickCount64);
             return;
         }
-        var status = _aeSelectorDtr?.Read() ?? AeTargetSelectorState.Unknown;
+        var status = AeTargetSelectorDtr.Read();
         var verified = _aeSelectorVerification.Observe(Environment.TickCount64, status);
         if (verified == AeTargetSelectorVerificationResult.Pending) return;
         _ddHost?.FloorController.RecordReplayEvent("ae-target-selector-readback", new

@@ -167,6 +167,9 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime.Floor
 			return selected;
 		}
 
+#if NEWFOLDER3_U_MODULE
+        internal Func<IBattleChara,float,float>? EurekaScore;
+#endif
         private bool IsNewTargetAllowed(IBattleChara target)
         {
             if (CanSelectNewTarget?.Invoke(target) != false) return true;
@@ -175,13 +178,25 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime.Floor
             return false;
         }
 
+#if NEWFOLDER3_U_MODULE
+        internal unsafe EnemyChaseTarget? GetFallbackClearingTarget(InstanceContentDeepDungeon* dd,
+            NormalFloorGraphSnapshot? normalGraph, int playerRoomIndex, Vector3 position,
+            Func<IBattleChara, bool> eligible)
+        {
+            var target = PickTopologyNearestHostileAnyRange(dd, normalGraph, playerRoomIndex, position,
+                out _, out _, eligible);
+            return target == null ? null : new EnemyChaseTarget(target.GameObjectId, target.Position);
+        }
+#endif
+
 		private unsafe IBattleChara? PickTopologyNearestHostileAnyRange(
 			InstanceContentDeepDungeon* dd,
 			NormalFloorGraphSnapshot? normalGraph,
 			int playerRoomIndex,
 			Vector3 playerPosition,
 			out int graphHops,
-			out EnemyChaseAcquisitionFailure acquisitionFailure)
+			out EnemyChaseAcquisitionFailure acquisitionFailure,
+            Func<IBattleChara, bool>? eligible = null)
 		{
 			graphHops = -1;
 			acquisitionFailure = EnemyChaseAcquisitionFailure.None;
@@ -218,7 +233,7 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime.Floor
 				if (IsDeprioritized(bnpc.GameObjectId))
 					continue;
 
-				if (!IsNewTargetAllowed(bnpc))
+				if (!(eligible?.Invoke(bnpc) ?? IsNewTargetAllowed(bnpc)))
                 {
                     foundExcludedHostile = true;
                     continue;
@@ -238,9 +253,14 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime.Floor
 					continue;
 				}
 
+				float cost = DistSqXZ(bnpc.Position, playerPosition);
+#if NEWFOLDER3_U_MODULE
+                if (eligible == null && dd->DeepDungeonId == 3 && EurekaScore != null)
+                    cost = EurekaScore(bnpc, MathF.Sqrt(cost));
+#endif
 				var candidateRank = new EnemyChaseCandidateRank(
 					candidateHops,
-					DistSqXZ(bnpc.Position, playerPosition),
+					cost,
 					bnpc.GameObjectId);
 				if (selected == null || EnemyChaseTopologyRanking.IsBetter(candidateRank, selectedRank))
 				{

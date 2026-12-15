@@ -27,6 +27,7 @@ internal readonly record struct LastDispatchedChestInteraction(FloorChestKind Ki
 internal sealed class FloorChestLedger
 {
     internal readonly Dictionary<uint, ChestEntry> Entries = new();
+    internal readonly DeepDungeon.Fsd.Core.UOrthosSilverChestOvercapPolicy UOrthosSilverOvercap = new();
     internal readonly DeepDungeon.Fsd.Core.PtSilverChestOvercap PtSilverOvercap = new();
     internal static readonly TimeSpan ReplyWindow = TimeSpan.FromSeconds(1);
     internal LastDispatchedChestInteraction? LastDispatch;

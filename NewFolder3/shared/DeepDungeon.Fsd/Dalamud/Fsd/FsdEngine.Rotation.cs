@@ -10,12 +10,23 @@ internal partial class FsdEngine
     private static ICallGateSubscriber<string, object>? _rsrRotationMode;
     private static readonly DateTime[] RotationErrorRetryAt = new DateTime[Enum.GetValues<FsdRotationProvider>().Length + 1];
 
+    private FsdRotationSettings EffectiveRotation
+    {
+        get
+        {
+#if NEWFOLDER3_U_MODULE
+            if (UseEurekaRotation) return builtinSettings;
+#endif
+            return _configuration.Rotation;
+        }
+    }
+
     private void UpdateCompanionControls()
     {
         ValidateExternalSaveCharacter();
         UpdateAeLifecycle();
         var mode = _ddHost?.Context?.FarmingPlan?.Mode;
-        if (IsRunActive && !_configuration.Rotation.TryValidate(out var error))
+        if (IsRunActive && !EffectiveRotation.TryValidate(out var error))
         {
             StopForRotationError(error);
             return;
@@ -31,8 +42,9 @@ internal partial class FsdEngine
             if (_ddHost?.FloorController.UsesEncounterCoordination == true)
                 hintSuppression |= hints.ForceCancelCast || hints.Mode == MasterPlayer.MechanicRuntime.EncounterMovementMode.Pyretic && hints.ModeActive(DateTime.UtcNow);
         }
+        RestrictOptionalRotation(ref hintSuppression);
         _rotationControl.Update(IsRunActive, mode, _currentDeepDungeonState,
-            inCombat, _configuration.Rotation, hintSuppression,
+            inCombat, EffectiveRotation, hintSuppression,
             _ddHost?.Context?.CombatPreparationSequence ?? 0,
             Service.LocalPlayer is { IsDead: false } &&
             !Service.Condition[ConditionFlag.BetweenAreas] && !Service.Condition[ConditionFlag.BetweenAreas51]);
@@ -40,11 +52,13 @@ internal partial class FsdEngine
             StopForRotationError($"無法{(_rotationControl.DesiredEnabled ? "啟用" : "關閉")}輸出：{GetRotationProviderLabel(failed)}。");
     }
 
+    partial void RestrictOptionalRotation(ref bool suppressOutput);
+
     private void StopForRotationError(string error)
     {
         _farmingError = error;
         Service.Log.Warning($"[FSD.Rotation] Stopping FSD: {error}");
-        _ddHost?.StopFsd("rotation-control-failure", new { error, provider = _configuration.Rotation.Provider.ToString(),
+        _ddHost?.StopFsd("rotation-control-failure", new { error, provider = EffectiveRotation.Provider.ToString(),
             desiredEnabled = _rotationControl.DesiredEnabled, state = _currentDeepDungeonState,
             playerAvailable = Service.LocalPlayer != null, inCombat = Service.Condition[ConditionFlag.InCombat],
             betweenAreas = Service.Condition[ConditionFlag.BetweenAreas], betweenAreas51 = Service.Condition[ConditionFlag.BetweenAreas51] });
@@ -75,7 +89,10 @@ internal partial class FsdEngine
 
     private bool TryValidateRotation(out string error)
     {
-        var settings = _configuration.Rotation;
+        var settings = EffectiveRotation;
+#if NEWFOLDER3_U_MODULE
+        if (settings.Provider == FsdRotationProvider.EurekaBuiltIn) return ValidateEurekaRotation(out error);
+#endif
         if (!settings.TryValidate(out error)) return false;
         if (settings.Provider == FsdRotationProvider.Custom)
         {
@@ -104,6 +121,10 @@ internal partial class FsdEngine
             ICallGateSubscriber<bool> read;
             switch (provider)
             {
+#if NEWFOLDER3_U_MODULE
+                case FsdRotationProvider.EurekaBuiltIn:
+                    return builtinEnabled && IsRunActive && UseEurekaRotation ? FsdRotationState.On : FsdRotationState.Off;
+#endif
                 case FsdRotationProvider.AEAssist:
                     return ReadAeState();
                 case FsdRotationProvider.RotationSolverReborn:
@@ -151,6 +172,9 @@ internal partial class FsdEngine
             }
             else succeeded = provider switch
             {
+#if NEWFOLDER3_U_MODULE
+                FsdRotationProvider.EurekaBuiltIn => SetBuiltInEnabled(enabled),
+#endif
                 FsdRotationProvider.AEAssist => EnsureAeOutput() && _aeOutput!.TrySet(enabled),
                 FsdRotationProvider.WrathCombo => Service.CommandManager.ProcessCommand(enabled ? "/wrath auto on" : "/wrath auto off"),
                 FsdRotationProvider.InsertNameHere3 => Service.CommandManager.ProcessCommand(enabled ? "/inh3 on" : "/inh3 off"),

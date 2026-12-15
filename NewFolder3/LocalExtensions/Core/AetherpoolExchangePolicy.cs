@@ -38,6 +38,7 @@ public static class AetherpoolExchangePolicy
     {
         1 => new(1, 51, 14, 1017338, 23165, "艾·烏納·科特羅", "聚魔柄"),
         2 => new(2, 21, 14, 1025848, 23166, "海賊眾的資材負責人", "天之聚魔柄"),
+        3 when ExtensionDungeonCatalog.Supports(3) => new(3, 21, 14, 1044503, 38943, "合成系統", "正統聚魔柄"),
         4 => new(4, 21, 5, 1054944, 47098, "奧瑟·衛德", "光耀聚魔柄"),
         _ => null
     };
@@ -96,7 +97,7 @@ public static class RelicFarmingPolicy
         plan = new FarmingPlan(FarmingMode.Hoard, saveUse, startFloor, cycles, infinite,
             targets.Hoard, targets.Gold, targets.Silver, targets.Bronze)
             { DungeonId = dungeonId, RelicMaterial = true, EndFloor = dungeonId == 1 && startFloor == 1 ? 50 : null };
-        error = IsValid(plan) ? "" : "強化／聚魔柄支援死宮 1–50、51–60及天宮／妖宮 21–30，須使用自建檔並開啟銀箱。";
+        error = IsValid(plan) ? "" : "強化／聚魔柄支援死宮 1–50、51–60及天宮／U 宮／妖宮 21–30，須使用自建檔並開啟銀箱。";
         if (error.Length == 0) return true;
         plan = null; return false;
     }

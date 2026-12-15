@@ -26,6 +26,7 @@ internal static class Program
         passed += Run("community-long-run-log-contract", TestCommunityLongRunLogContract);
         passed += Run("public-manifest-and-release-feed-roots", TestPublicManifestAndReleaseFeedRoots);
         passed += LocalFeatureTests.Run();
+        passed += OptionalDungeonEntryTests.Run();
         passed += ContinuationFeatureTests.Run();
         passed += FreeExplorationTests.Run();
         passed += OfflineMapTests.Run();
@@ -46,6 +47,7 @@ internal static class Program
         passed += KnockbackProtectionTests.Run();
         passed += HoardProbeRegressionTests.Run();
         passed += RelicOffenseItemTests.Run();
+        passed += UOrthosSilverChestOvercapTests.Run();
         passed += FreeBlindSearchTests.Run();
         passed += TriggerCounterTests.Run();
         passed += BossApproachAndManualInputTests.Run();

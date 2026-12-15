@@ -42,7 +42,7 @@ internal static class HoardRateMath
 /// Pure state and derived facts only — no nav, planner, op, item or
 /// cancellation calls live here; callers ingest and read.
 /// </summary>
-internal sealed class FloorKnowledge
+internal sealed partial class FloorKnowledge
 {
     internal FloorKnowledge(long generation, uint dungeonId, byte floor, int spawnRoom, int hoardBaseline)
     {
@@ -97,7 +97,11 @@ internal sealed class FloorKnowledge
     internal bool NativeIntuitionActive { get; private set; }
 
     // ---- hoard facts ----
-    internal bool HoardAcquired => HoardBaseline >= 0 && LatestHoardCount > HoardBaseline;
+    internal bool HoardAcquired =>
+#if NEWFOLDER3_U_MODULE
+        _restoredEurekaHoardCount is { } restoredCount && LatestHoardCount == restoredCount ||
+#endif
+        HoardBaseline >= 0 && LatestHoardCount > HoardBaseline;
     internal int LatestHoardCount { get; private set; }
     /// <summary>Exact reveal position from the actual hoard-indicator
     /// object. Survives object unload — it is a position, not a live

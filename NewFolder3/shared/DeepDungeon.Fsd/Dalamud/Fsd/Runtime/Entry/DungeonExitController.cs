@@ -26,6 +26,8 @@ internal sealed class DungeonExitController(bool returnToEntrance, uint entrance
     private static readonly uint[] RestWarpRowIds = [131612, 131236, 131298, 131517];
     private RunContext? _context;
     private NavigationHelper? _navigation;
+    private readonly RestExitRecovery _rest = new();
+    private long _nextRestDiagnostic;
     private EntryDispatchGate _dispatch = new(InteractionTiming.GetTransitionRetryMilliseconds());
     private string _dutyPrompt = "", _resultTitle = "", _resultExit = "", _status = "";
     private readonly HashSet<string> _restPrompts = new(StringComparer.Ordinal);
@@ -36,6 +38,7 @@ internal sealed class DungeonExitController(bool returnToEntrance, uint entrance
 
     public void Prepare(RunContext context)
     {
+        _rest.Reset();
         _context = context;
         _navigation = new(context.Navigator);
         _dispatch = new(InteractionTiming.GetTransitionRetryMilliseconds());
@@ -68,7 +71,7 @@ internal sealed class DungeonExitController(bool returnToEntrance, uint entrance
         var ctx = _context;
         if (ctx == null || Outcome == ExitOutcome.Completed) return Outcome;
         if (DutyState.IsClientTransitioning || ctx.Duty.IsTransitioning)
-        { _navigation?.Cancel(); SetStatus("等待退本過圖完成。"); return Outcome; }
+        { _rest.Reset(); _navigation?.Cancel(); SetStatus("等待退本過圖完成。"); return Outcome; }
         long now = Environment.TickCount64;
         if (now < _nextRead) return Outcome;
         _nextRead = now + 100;
@@ -79,6 +82,12 @@ internal sealed class DungeonExitController(bool returnToEntrance, uint entrance
             Service.Condition[global::Dalamud.Game.ClientState.Conditions.ConditionFlag.InCombat], ui.Kind,
             ctx.Duty.IsInDuty && exit != null) { ResultWindowPresent = ui.ResultWindowPresent };
         var action = ExitUiPolicy.Decide(facts, returnToEntrance);
+        if (action != ExitAction.ApproachRestExit || exit is not { IsTargetable: true })
+        {
+            _rest.Reset();
+            if (_navigation is { HasActiveTarget: true } && action != ExitAction.ApproachDutyExit)
+                _navigation.Cancel();
+        }
         string scope = $"{Service.ClientState.TerritoryType}:{facts.InDuty}";
         string actionName = action.ToString();
         string revision = action is ExitAction.ApproachDutyExit or ExitAction.ApproachRestExit
@@ -131,9 +140,44 @@ internal sealed class DungeonExitController(bool returnToEntrance, uint entrance
         {
             var player = Service.LocalPlayer;
             if (player == null || exit == null || !exit.IsTargetable) return Outcome;
-            if (!RestExitRange.HasArrived(player.Position, exit.Position))
+            var goal = exit.Position;
+            var range = RestExitRange;
+            if (action == ExitAction.ApproachRestExit)
             {
-                var nav = _navigation!.Navigate(exit.Position, player.Position, RestExitRange);
+                if (Movement.UserMovementInput.IsActive)
+                {
+                    _rest.Reset();
+                    if (_navigation!.HasActiveTarget) _navigation.Cancel();
+                    return Outcome;
+                }
+                var move = _rest.Next(now, scope, exit.GameObjectId, player.Position, goal);
+                if (move.CancelPrevious && _navigation!.HasActiveTarget) _navigation.Cancel();
+                if (move.CancelPrevious || now >= _nextRestDiagnostic)
+                {
+                    _nextRestDiagnostic = now + 2000;
+                    var pos = player.Position;
+                    ctx.RecordDiagnostic?.Invoke("rest-exit-recovery", new {
+                        step = move.Step.ToString(), exit.BaseId, exit.GameObjectId,
+                        player = new { pos.X, pos.Y, pos.Z }, exit = new { goal.X, goal.Y, goal.Z },
+                        distance = RestExitRange.Distance(pos, goal), facing = player.Rotation,
+                        desiredFacing = MathF.Atan2(goal.X - pos.X, goal.Z - pos.Z)
+                    });
+                }
+                if (move.Step == RestExitStep.Face)
+                {
+                    var manager = FFXIVClientStructs.FFXIV.Client.Game.ActionManager.Instance();
+                    if (manager != null && !player.IsCasting)
+                        manager->AutoFaceTargetPosition(&goal, 0xE0000000);
+                    _nextRead = now + 250;
+                    SetStatus("轉向休息區出口後重試。");
+                    return Outcome;
+                }
+                goal = move.Target;
+                range = move.Range;
+            }
+            if (!range.HasArrived(player.Position, goal))
+            {
+                var nav = _navigation!.Navigate(goal, player.Position, range);
                 SetStatus($"前往{(ctx.Duty.IsInDuty ? "終局" : "休息區")}出口：{nav}");
                 return Outcome;
             }
@@ -170,6 +214,7 @@ internal sealed class DungeonExitController(bool returnToEntrance, uint entrance
                     var native = (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)exit.Address;
                     target->Target = native;
                     target->InteractWithObject(native);
+                    if (action == ExitAction.ApproachRestExit) _rest.Attempt(now);
                     sent = true;
                 }
                 break;
@@ -203,6 +248,9 @@ internal sealed class DungeonExitController(bool returnToEntrance, uint entrance
                 context.TerminalRoomObserved, context.TerminalRewardsRequired, context.DutyCompletionObserved);
             var kind = ExitConfirmationPolicy.Classify(text, _dutyPrompt, _restPrompts,
                 _nativeExitPrompts, terminalExitReady);
+            if (kind == ExitUiKind.Unknown && terminalExitReady && _context?.Duty.DungeonId == 3 &&
+                text == PtEntryText.Normalize("退出后会自动保存攻略进度。 背包已满的情况下将无法获得奖励物品。 要退出任务吗？"))
+                kind = ExitUiKind.DutyConfirmation;
             bool disabled = button != null && !button->IsEnabled && kind != ExitUiKind.Unknown;
             return new(button == null || disabled ? ExitUiKind.Incomplete : kind,
                 (nint)yesno, identity + ":" + text, disabled, text, resultPresent);

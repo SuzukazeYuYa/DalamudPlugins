@@ -1,7 +1,13 @@
 namespace DeepDungeon.Fsd.Runtime;
 
 // Keep existing manual selections stable; legacy value 0 migrates to empty custom configuration.
-public enum FsdRotationProvider { RotationSolverReborn = 1, WrathCombo = 2, PromeRotation = 3, Custom = 4, InsertNameHere3 = 5, AEAssist = 6 }
+public enum FsdRotationProvider
+{
+    RotationSolverReborn = 1, WrathCombo = 2, PromeRotation = 3, Custom = 4, InsertNameHere3 = 5, AEAssist = 6,
+#if NEWFOLDER3_U_MODULE
+    EurekaBuiltIn = 7,
+#endif
+}
 public enum FsdRotationState { Unavailable, Unknown, Off, On }
 
 public sealed class FsdRotationSettings
@@ -9,6 +15,12 @@ public sealed class FsdRotationSettings
     private const int RemovedBuiltInProvider = 6;
 
     public FsdRotationProvider Provider { get; set; } = FsdRotationProvider.Custom;
+#if NEWFOLDER3_U_MODULE
+    // Keep the normal provider and its commands intact for other scenarios.
+    public bool EurekaBuiltIn { get; set; }
+    public bool UseBuiltIn(uint dungeon, bool freeExploration) =>
+        EurekaBuiltIn && dungeon == 3;
+#endif
     public string CustomEnableCommand { get; set; } = string.Empty;
     public string CustomDisableCommand { get; set; } = string.Empty;
 

@@ -125,7 +125,7 @@ internal static class FreeExplorationTests
         });
         Check("reject-invalid-job-independent-inputs", () =>
         {
-            Assert(!FreeExplorationPolicy.TryCreate(3, 1, 100, 1, false, default, false, false, out _, out _));
+            Assert(!FreeExplorationPolicy.TryCreate(5, 1, 100, 1, false, default, false, false, out _, out _));
             Assert(!FreeExplorationPolicy.TryCreate(4, 21, 30, 0, true, default, false, false, out _, out _));
         });
         return passed;

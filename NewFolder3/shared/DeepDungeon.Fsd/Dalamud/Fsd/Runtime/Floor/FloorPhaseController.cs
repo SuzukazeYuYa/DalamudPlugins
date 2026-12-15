@@ -166,6 +166,13 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime.Floor
 			_floorRuntime?.ItemUse.BeginUpdate();
 			if (_ctx == null || _terminalRooms == null)
 				return;
+#if NEWFOLDER3_U_MODULE
+            if (_ctx.EurekaSinglePullFloor != 0 && (_ctx.Duty.Floor != _ctx.EurekaSinglePullFloor ||
+                !Service.Condition[global::Dalamud.Game.ClientState.Conditions.ConditionFlag.InCombat]))
+                _ctx.EurekaSinglePullFloor = 0;
+            _ctx.EurekaRoomPriorityId = 0;
+            _ctx.EurekaSecondaryPullTargetId = 0;
+#endif
 
 			if (!_ctx.Duty.IsInDuty)
 			{
@@ -222,6 +229,10 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime.Floor
 					return;
 				}
 
+
+#if NEWFOLDER3_U_MODULE
+                if (_terminalRooms.TryOrthosTransfer(dd->Floor)) return;
+#endif
 				bool requiresIntuitionState = !_ctx.Duty.IsBossFloor;
                 if (DeepDungeon.Fsd.Runtime.DeepDungeonFloorClassifier.Classify(dd->DeepDungeonId, dd->Floor) ==
                     DeepDungeon.Fsd.Runtime.DeepDungeonFloorKind.Result)
@@ -270,6 +281,17 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime.Floor
 					activeRuntime.IngestKnowledge(dd);
 
                 if (_ctx.StatusIsError) return;
+#if NEWFOLDER3_U_MODULE
+                activeRuntime.RefreshEurekaBossAuthorization(dd);
+                if (activeRuntime.TryUseEurekaEntryDemiclone(dd) ||
+                    activeRuntime.TryUseEurekaEntryFortune(dd))
+                {
+                    CancelActiveMovement();
+                    return;
+                }
+                if (activeRuntime.CloneHuntCommitted && activeRuntime.TickCloneHunt(dd)) return;
+                if (!activeRuntime.CloneHuntActive) activeRuntime.TryUseEurekaFinalItems(dd);
+#endif
                 if (activeRuntime.UpdateProgressionItems(dd))
                 {
                     CancelActiveMovement();
@@ -284,6 +306,11 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime.Floor
 					activeRuntime.PrepareNormalDecision(dd);
 
                 if (_ctx.StatusIsError) return;
+#if NEWFOLDER3_U_MODULE
+                if (activeRuntime.TickEurekaDread(dd)) return;
+                if (!activeRuntime.CloneHuntCommitted && activeRuntime.TickCloneHunt(dd)) return;
+                if (activeRuntime.TryUseEurekaStormForNoRegen(dd)) return;
+#endif
                 if (activeRuntime.TryFinishHarvest(dd)) return;
                 if (activeRuntime.TryUseHohMagicite(dd) || activeRuntime.PrepareHohPassage(dd))
                 {
@@ -315,6 +342,10 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime.Floor
 			}
 			catch (Exception ex)
 			{
+#if NEWFOLDER3_U_MODULE
+                _terminalRooms?.ReleaseOrthos();
+                _floorRuntime?.CancelEurekaDread("controller-exception");
+#endif
                 SuspendBossMovement();
 				_floorRuntime?.Objectives.ClearObjectiveDecision();
 				Service.Log.Error($"[FloorPhase] Update error: {ex.Message}\n{ex.StackTrace}");
@@ -324,6 +355,9 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime.Floor
 		public void Dispose()
 		{
 			DestroyFloorRuntime(0, "controller-disposed");
+#if NEWFOLDER3_U_MODULE
+            _terminalRooms?.ReleaseOrthos();
+#endif
             _terminalRooms = null;
 			CancelActiveMovement();
 			_chaseHelper.Reset();
@@ -379,6 +413,10 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime.Floor
 
 		public void CancelActiveMovement()
 		{
+#if NEWFOLDER3_U_MODULE
+            _terminalRooms?.ReleaseOrthos();
+            _floorRuntime?.CancelEurekaDread("movement-cancelled");
+#endif
             SuspendBossMovement();
 			_floorRuntime?.CancelCoordMovement();
 			bool navigationActive = _navHelper?.HasActiveTarget == true;
@@ -461,6 +499,9 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime.Floor
 			if (snapshot?.Available == true)
 				return true;
 
+#if NEWFOLDER3_U_MODULE
+            runtime.CancelEurekaDread("object-evidence-unavailable");
+#endif
 			runtime.Objectives.ClearObjectiveDecision();
 			_status = "Waiting for floor object evidence...";
 			if (now - _lastObjectEvidenceUnavailableAt >= TimeSpan.FromSeconds(2))

@@ -50,6 +50,7 @@ internal sealed partial class FarmingScenario(FarmingSession session) : IScenari
         // Entry/attachment is selected from fresh observations in Update.
         // Until then no floor controller may act on this attempt.
         context.EntryReadyForDuty = false;
+        _extensionAttempt = ExtensionDungeonExecution.Create(plan);
         InitializeLocalGripExchange();
     }
 
@@ -58,6 +59,14 @@ internal sealed partial class FarmingScenario(FarmingSession session) : IScenari
         var ctx = _context;
         if (ctx == null || _complete) return;
         if (ctx.StatusIsError) { _complete = true; return; }
+        if (_extensionAttempt != null && !_extensionAttempt.Validate(ctx, out var moduleError))
+        {
+            ctx.EntryReadyForDuty = false;
+            ctx.StatusLine = moduleError;
+            ctx.StatusIsError = true;
+            _aborted = _complete = true;
+            return;
+        }
         if (!ValidateLocalGripIdentity(ctx)) { _complete = ctx.StatusIsError; return; }
         if (ctx.TerminalReviewRequested)
         {
@@ -93,7 +102,7 @@ internal sealed partial class FarmingScenario(FarmingSession session) : IScenari
             if (ctx.DutyFailureObserved)
             {
                 if (ctx.TryHoldFailedAttempt("攻略失敗")) return;
-                _recoverFailure = session.Plan.Mode == FarmingMode.DeepProgression || session.Plan.RelicMaterial;
+                _recoverFailure = session.Plan.Mode is FarmingMode.DeepProgression or FarmingMode.Hoard;
                 RequestLeave();
                 return;
             }
@@ -127,6 +136,7 @@ internal sealed partial class FarmingScenario(FarmingSession session) : IScenari
             if (_exit.Update() != ExitOutcome.Completed) return;
             _restDone = true;
         }
+        if (!ctx.VerifyOrthosDelivery()) { _complete = ctx.StatusIsError; return; }
         _aborted |= ctx.AttemptAborted;
         var result = new FarmingAttemptResult(
             _entryFloor, ctx.DutyCompletionObserved, ctx.DutyFailureObserved, ctx.HarvestComplete, _aborted);
@@ -294,7 +304,7 @@ internal sealed partial class FarmingScenario(FarmingSession session) : IScenari
                     ctx.StatusIsError = true;
                     return false;
                 }
-                BeginDuty(ctx, session.NextFloor);
+                BeginDuty(ctx, session.NextFloor, attached: true);
                 ctx.PreparedSaveDescription = $"原副本接續，存檔 {session.OwnedSlot + 1}，起點 {_entryFloor} 層";
                 ctx.StatusLine = $"原副本接續：第 {ctx.Duty.Floor} 層。";
                 Service.Log.Info($"[Farming] Resumed existing duty: floor={ctx.Duty.Floor}, entryFloor={_entryFloor}, ownedSlot={session.OwnedSlot}, holdOnFailure={session.Plan.HoldOnFailure}");
@@ -344,7 +354,7 @@ internal sealed partial class FarmingScenario(FarmingSession session) : IScenari
         return true;
     }
 
-    private void BeginDuty(RunContext ctx, int entryFloor)
+    private void BeginDuty(RunContext ctx, int entryFloor, bool attached = false)
     {
         _entryFloor = entryFloor;
         _entered = true;
@@ -352,6 +362,7 @@ internal sealed partial class FarmingScenario(FarmingSession session) : IScenari
             _entryFloor == 91 && ResultAltarPolicy.TryGet(_dungeon.DungeonId, 100, out _) ||
             _entryFloor == 191 && Potd200RewardPolicy.IsTerminal(_dungeon.DungeonId, 200);
         ctx.EntryReadyForDuty = true;
+        _extensionAttempt?.DutyEntered(ctx, attached);
     }
 
     private void ObserveDutyCompletion(RunContext ctx)
@@ -372,14 +383,14 @@ internal sealed partial class FarmingScenario(FarmingSession session) : IScenari
     }
 
     internal FarmingSession Session => session;
-    private static string DungeonShortLabel(uint dungeonId) => dungeonId switch
-    {
-        1 => "死宮",
-        2 => "天宮",
-        _ => "PT"
-    };
+    private static string DungeonShortLabel(uint dungeonId) => ExtensionDungeonCatalog.ShortName(dungeonId);
     private string? ValidateOwnedSave(IReadOnlyList<SaveSlotSnapshot> slots)
     {
+        if (TaskContinuationPolicy.PreserveSave(session.Plan) &&
+            (!TaskContinuationPolicy.RetryRetainedSave(session.Plan) ||
+             _verifiedFailedSave is not { FailedRun: true, CompletedRun: false, Enterable: false } failed ||
+             !SecondSavePolicy.TryRead(slots, session.OwnedSlot, out var fresh) || fresh != failed))
+            return "本次失敗存檔無法核對；保留全部存檔並停止。";
         if (_continuationSource?.Pinned is { } checkedAfterExit && !slots.Contains(checkedAfterExit))
             return "本次確認的存檔已變更；停止清理。";
         return OwnedSavePolicy.ValidateForDeletion(slots, session.OwnedSlot, _entryFloor, session.Source.Pinned);
@@ -387,6 +398,8 @@ internal sealed partial class FarmingScenario(FarmingSession session) : IScenari
     private void RequestLeave() => _context?.RunOptions.Update(o => o.LeaveMode = LeaveMode.Immediate);
     public void Dispose()
     {
+        _extensionAttempt?.Dispose();
+        _extensionAttempt = null;
         _entry?.Dispose();
         _verification?.Dispose();
         _continuationVerification?.Dispose();

@@ -8,6 +8,9 @@ namespace DeepDungeon.Fsd.Dalamud;
 
 internal sealed class Service
 {
+#if NEWFOLDER3_U_MODULE
+    [PluginService] internal static IJobGauges JobGauges { get; private set; } = null!;
+#endif
     internal const uint ActionStatus_Ready = 0;
     internal static readonly uint[] Available_GetActinoInRangeOrLoSStatus = [0, 565];
     internal const uint Item_OrthosPotion = 38944;
@@ -16,6 +19,8 @@ internal sealed class Service
     internal const uint Item_EmpyreanPotion = 23163;
 
     [PluginService] internal static ISigScanner Scanner { get; private set; } = null!;
+    // Resolve at plugin startup. Synchronous IoC creation on the framework thread can block resume.
+    [PluginService] internal static IDtrBar DtrBar { get; private set; } = null!;
     [PluginService] internal static IClientState ClientState { get; private set; } = null!;
     [PluginService] internal static IPlayerState PlayerState { get; private set; } = null!;
     [PluginService] internal static IObjectTable GameObjects { get; private set; } = null!;

@@ -9,13 +9,45 @@ internal sealed class DeepDungeonFloorEncounter : EncounterModule
     internal ExecutionRestrictions Restrictions(EncounterContext context) => _heat.Current(context);
     private readonly Dictionary<ulong, (AOEShape Shape, int Remaining, DateTime Expires)> _followups = [];
     private readonly Dictionary<ulong, (uint Action, AOEShape Shape, bool FollowTarget)> _gazes = [];
+#if NEWFOLDER3_U_MODULE
+    private readonly EurekaKnightFollowup _eurekaKnight = new();
+    private readonly EurekaOrdinaryMechanics _eurekaOrdinary = new();
+    private readonly EurekaGazeTracker _eurekaGazes = new();
+    private const uint IceShatter = 32496;
+    // The hit receipt in the U51 recording followed the nominal finish by ~0.56s.
+    private static readonly TimeSpan IceShatterGrace = TimeSpan.FromSeconds(.8);
+
+    protected override TimeSpan PostDeathCastGrace(EncounterContext context, MechanicActorSnapshot actor, uint action) =>
+        action == IceShatter && context.Frame is { Territory: 1104, ContentFinderConditionId: 902 }
+            && actor is { ObjectKind: 2, SubKind: 5 or 11, OID: 15888, NameID: 12180 }
+            ? IceShatterGrace : EurekaOrdinaryMechanics.DroneDeathGrace(context, actor, action);
+#endif
 
     internal DeepDungeonFloorEncounter() : base(default, LocalBounds) { }
-    internal static bool Supports(ushort content) => content is >= 174 and <= 178 or >= 204 and <= 218 or >= 540 and <= 549 or >= 1032 and <= 1041;
+    internal static bool Supports(ushort content) => content is >= 174 and <= 178 or >= 204 and <= 218 or >= 540 and <= 549 or >= 1032 and <= 1041
+#if NEWFOLDER3_U_MODULE
+        || EurekaEncounterCatalog.SupportsFloor(content)
+#endif
+        ;
 
     protected override void CastStarted(EncounterContext context, in EncounterCast cast)
     {
-        if (context.Actor(cast.Caster) is not { ObjectKind: 2, SubKind: 5 or 11, IsAlly: false } actor) return;
+        if (context.Actor(cast.Caster) is not { ObjectKind: 2, SubKind: 5 or 11 } actor) return;
+#if NEWFOLDER3_U_MODULE
+        if (PostDeathCastGrace(context, actor, cast.Action) > TimeSpan.Zero)
+        {
+            // Self-centered circle verified against the client action row.
+            cast.BindImpact(new SDCircle(cast.Origin, cast.Action == IceShatter ? 8 : 10), EncounterHazardKind.Persistent);
+            return;
+        }
+#endif
+        if (actor.IsAlly) return;
+#if NEWFOLDER3_U_MODULE
+        if (_eurekaGazes.Start(context, cast, actor)) return;
+        if (context.HasEurekaBossModule) return;
+        _eurekaKnight.CastStarted(context, cast);
+        if (_eurekaOrdinary.Start(context, cast, actor)) return;
+#endif
         _heat.Start(cast);
         _gazes.Remove(cast.Caster);
         if (cast.Action is 6365 or 27503 or 33626) return;
@@ -48,6 +80,12 @@ internal sealed class DeepDungeonFloorEncounter : EncounterModule
     protected override void Observe(EncounterContext context, MechanicFeedEvent signal, DateTime time)
     {
         _heat.Observe(signal, time);
+#if NEWFOLDER3_U_MODULE
+        _eurekaGazes.Observe(context, signal, time);
+        if (context.HasEurekaBossModule) return;
+        _eurekaKnight.Observe(signal, time);
+        _eurekaOrdinary.Observe(context, signal, time);
+#endif
         if (signal is EncounterActorRemoved removed)
         {
             _followups.Remove(removed.ActorId);
@@ -72,6 +110,10 @@ internal sealed class DeepDungeonFloorEncounter : EncounterModule
         }
     }
 
+#if NEWFOLDER3_U_MODULE
+    internal EncounterHintState CaptureEurekaGaze(EncounterContext context) => _eurekaGazes.Capture(context, []);
+#endif
+
     internal override EncounterPlanningSnapshot Capture(EncounterContext context)
     {
         var player = context.Player!;
@@ -80,13 +122,30 @@ internal sealed class DeepDungeonFloorEncounter : EncounterModule
         var gazes = new List<(Angle, Angle, DateTime)>();
         foreach (var cast in Casts)
         {
+#if NEWFOLDER3_U_MODULE
+            if (EurekaKnightFollowup.IgnorePull(context, cast) || EurekaOrdinaryMechanics.IgnoreImpact(context, cast)) continue;
+            EurekaOrdinaryMechanics.RefreshCasterCenteredImpact(context, cast);
+#endif
             if (cast.CaptureImpact(context.Actor(cast.Caster)) is { } impact && (cast.Action != 41427 || !ImmuneThrough(player, cast.Finish, context.Frame.Now)))
+            {
+#if NEWFOLDER3_U_MODULE
+                if (impact.Kind == EncounterHazardKind.Persistent && context.Actor(cast.Caster) is { } corpseCaster &&
+                    PostDeathCastGrace(context, corpseCaster, cast.Action) is var grace && grace > TimeSpan.Zero)
+                    impact = impact with { ExpiresAt = cast.Finish + grace };
+                impact = EurekaOrdinaryMechanics.WithCover(context, impact);
+#endif
                 hazards.Add(impact);
+            }
             if (!_gazes.TryGetValue(cast.Caster, out var gaze) || gaze.Action != cast.Action || context.Actor(cast.Caster) is not { } actor) continue;
             var source = gaze.FollowTarget ? context.Actor(cast.Spell.TargetId) : actor;
             var origin = source == null ? cast.Location : EncounterChaseSequence.Position(source);
-            if (gaze.Shape.Check(feet, origin, cast.Rotation)) gazes.Add((Angle.FromDirection(origin - feet), 45.Degrees(), cast.Finish));
+            if (!gaze.Shape.Check(feet, origin, cast.Rotation)) continue;
+            gazes.Add((Angle.FromDirection(origin - feet), 45.Degrees(), cast.Finish));
         }
+#if NEWFOLDER3_U_MODULE
+        _eurekaKnight.Capture(context, hazards);
+        _eurekaOrdinary.Capture(context, hazards);
+#endif
         foreach (var (id, entry) in _followups)
             if (entry.Expires <= context.Frame.Now || context.Actor(id) is not { IsDead: false })
                 _followups.Remove(id);
@@ -96,7 +155,17 @@ internal sealed class DeepDungeonFloorEncounter : EncounterModule
         foreach (var a in context.Frame.Actors)
             if (a.OID == 0x491B && !a.IsDead && a.TargetId == player.EntityId && (a.Cast == null || a.Cast.TotalTime - a.Cast.ElapsedTime < 1))
                 hazards.Add(new(new SDCircle(EncounterChaseSequence.Position(a), a.HitboxRadius + 5.5f), default, EncounterHazardKind.Persistent, a.EntityId));
+        var hints = EncounterHintState.Empty with { ForbiddenDirections = gazes.ToArray() };
+#if NEWFOLDER3_U_MODULE
+        hints = _eurekaGazes.Capture(context, gazes);
+#endif
         return new(context.Frame.Territory, 0, 0, context.Frame.Now, default, 0, false, false, feet.Rounded(15), LocalBounds, hazards.ToArray(), [], [], [])
-        { UsesDutyTerrain = true, Hints = EncounterHintState.Empty with { ForbiddenDirections = gazes.ToArray() } };
+        {
+            UsesDutyTerrain = true,
+#if NEWFOLDER3_U_MODULE
+            EurekaFitterFinish = _eurekaGazes.FitterFinish,
+#endif
+            Hints = hints
+        };
     }
 }

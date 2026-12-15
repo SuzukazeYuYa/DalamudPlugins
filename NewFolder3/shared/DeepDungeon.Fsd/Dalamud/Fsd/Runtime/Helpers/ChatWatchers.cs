@@ -26,6 +26,21 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime.Helpers
 		private readonly Action<NativeDeepDungeonLogMessage> _logMessageHandler;
 		private long _nextEvidenceAttemptId;
 		private (long Id, byte Floor) _expectedIntuition;
+#if NEWFOLDER3_U_MODULE
+        // The entry message can arrive before BeginReadyFloor. Keep its native
+        // floor identity in this run's watcher so the next floor cannot use it.
+        private int _eurekaDreadNoticeFloor;
+        internal bool HasEurekaDreadNotice(int floor) => floor > 0 && floor == _eurekaDreadNoticeFloor;
+
+        private unsafe void ObserveEurekaDreadNotice()
+        {
+            var framework = EventFramework.Instance();
+            var dungeon = framework == null ? null : framework->GetInstanceContentDeepDungeon();
+            if (dungeon != null && dungeon->DeepDungeonId == 3 && dungeon->Floor is >= 1 and <= 98 &&
+                dungeon->Floor % 10 != 0)
+                _eurekaDreadNoticeFloor = dungeon->Floor;
+        }
+#endif
 
 		public ChatWatchers(NativeDeepDungeonLogMessageSource logMessageSource)
 		{
@@ -110,6 +125,12 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime.Helpers
 		{
 			switch (message.Id)
 			{
+#if NEWFOLDER3_U_MODULE
+                case 7961:
+                case 10269:
+                    ObserveEurekaDreadNotice();
+                    break;
+#endif
 				case 7222:
 					if (message.ParameterCount > 0 && TryMapGoldChestOvercapSlot(message.Value1, out var slotIndex))
 						NotifyStateChanged("GoldChestOvercapObserved", goldChestOvercapSlotIndex: slotIndex);

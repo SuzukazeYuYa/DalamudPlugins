@@ -10,7 +10,7 @@ internal readonly record struct FloorItemUseResolution(
     PendingFloorItemUse Pending, FloorItemUseConfirmationDecisionKind Decision, int CurrentCount);
 
 /// <summary>Owns dispatch, observation, retries, and cancellation for one floor's item requests.</summary>
-internal sealed class FloorItemExecutor : IDisposable
+internal sealed partial class FloorItemExecutor : IDisposable
 {
     private readonly RunContext _ctx;
     private readonly PomanderManager _pomanderManager;
@@ -63,9 +63,13 @@ internal sealed class FloorItemExecutor : IDisposable
 
     public bool IsPomanderAvailableForFloorUse(uint slotIndex)
     {
-        return !IsPomanderBlockedForFloor(slotIndex) &&
-               _pomanderManager.IsUsable(slotIndex);
+        bool allowed = !IsPomanderBlockedForFloor(slotIndex) &&
+                       _pomanderManager.IsUsable(slotIndex);
+        RestrictOptionalPomanderUse(slotIndex, ref allowed);
+        return allowed;
     }
+
+    partial void RestrictOptionalPomanderUse(uint slotIndex, ref bool allowed);
 
     public bool IsPomanderBlockedForFloor(uint slotIndex) =>
         Session.IsBlocked(
@@ -103,6 +107,12 @@ internal sealed class FloorItemExecutor : IDisposable
             return false;
 
         int countBeforeDispatch = _pomanderManager.GetCount(slotIndex);
+#if NEWFOLDER3_U_MODULE
+        if (_ctx.Duty.DungeonId == 3 && slotIndex == FloorInitPlanner.StrengthPomanderSlotIndex &&
+            !DeepDungeon.Fsd.Core.EurekaOrthos.EurekaStrengthPolicy.AllowDispatch(_ctx.Duty.Floor,
+                countBeforeDispatch, _ctx.Duty.PassageOpen, purpose == FloorItemUsePurpose.GoldChestOvercap))
+            return false;
+#endif
         long sightLogSequenceBeforeDispatch =
             _chatWatchers?.SightLogSequence ?? 0;
         long mazerootLogSequenceBeforeDispatch =

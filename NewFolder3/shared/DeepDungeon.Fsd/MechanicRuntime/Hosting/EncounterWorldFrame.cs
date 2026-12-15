@@ -19,6 +19,10 @@ public sealed record EncounterWorldFrame(DateTime Now, ushort Territory, ushort 
     MechanicPartySlotDto[] Party, (byte Id, Vector3? Pos)[] Waymarks, MechanicActorSnapshot[] Actors)
 {
     public MechanicFeedEvent[] Events { get; init; } = [];
+#if NEWFOLDER3_U_MODULE
+    public bool EurekaDisplacementProtected { get; init; }
+    public EurekaWallCover[] EurekaWallCover { get; init; } = [];
+#endif
     // 本地待套用位移的原生識別，只供已接收效果與動畫預報配對。
     public MechanicPendingDisplacement[] PendingDisplacements { get; init; } = [];
     public NativeDisplacementObservation? Displacement { get; init; }

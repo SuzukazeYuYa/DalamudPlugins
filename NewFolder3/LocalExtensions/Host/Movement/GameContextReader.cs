@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 using Dalamud.Game.ClientState.Conditions;
+using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Game.Event;
 
 namespace MoveSpeedLab;
 
-/// <summary>Reads current host structs. Does not use FSD or any other plugin.</summary>
+/// <summary>Reads current host structs and the optional U70 movement authorization.</summary>
 internal sealed class GameContextReader(IClientState client, ICondition condition, IObjectTable objects)
 {
     public unsafe SpeedContext Read()
@@ -40,7 +41,16 @@ internal sealed class GameContextReader(IClientState client, ICondition conditio
             return Block("地宫原生楼层与当前区域不一致：已撤销修正");
         identity = new(territory, id, floor);
         FloorKind kind = DeepDungeonFloors.Classify(id, floor);
+        bool emergencyFerocity = false;
+#if NEWFOLDER3_U_MODULE
+        emergencyFerocity = identity is { Territory: 1105, Dungeon: 3, Floor: 70 } &&
+            kind == FloorKind.Boss && canWalk && objects
+                .OfType<IBattleChara>()
+                .Any(actor => actor.ObjectKind == Dalamud.Game.ClientState.Objects.Enums.ObjectKind.BattleNpc &&
+                    actor.BaseId == 0x3D1B && !actor.IsDead &&
+                    DeepDungeon.Fsd.Core.EurekaOrthos.EurekaFerocitySpeed.Active(actor.GameObjectId, Environment.TickCount64));
+#endif
         return new(identity, kind != FloorKind.Unknown, true, true, canWalk, kind,
-            canWalk ? "地宫楼层已识别" : "角色当前不能进行普通步行实验");
+            canWalk ? "地宫楼层已识别" : "角色当前不能进行普通步行实验", emergencyFerocity);
     }
 }

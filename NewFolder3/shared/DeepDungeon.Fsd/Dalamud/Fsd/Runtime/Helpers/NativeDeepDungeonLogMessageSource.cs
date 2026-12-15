@@ -103,6 +103,10 @@ public sealed unsafe class NativeDeepDungeonLogMessageSource : IDisposable
             case 7272:
             case 7273:
             case 7274:
+#if NEWFOLDER3_U_MODULE
+            case 7961:
+            case 10269:
+#endif
             case 9208:
             case 9209:
             case 9217:

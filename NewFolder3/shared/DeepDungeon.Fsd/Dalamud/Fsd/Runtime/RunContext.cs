@@ -34,6 +34,15 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime
 		internal RunKnowledge Knowledge { get; } = new();
 		internal readonly CombatAssistPolicy CombatAssist;
         internal ulong? ClearingTargetId { get; set; }
+#if NEWFOLDER3_U_MODULE
+        internal long CloneHoldUntil { get; set; }
+        internal bool CloneOutputStopped { get; set; }
+        internal readonly DeepDungeon.Fsd.Core.EurekaOrthos.EurekaPace EurekaPace = new();
+        internal readonly DeepDungeon.Fsd.Core.EurekaOrthos.EurekaRotationSession EurekaRotation = new();
+        internal ulong EurekaRoomPriorityId { get; set; }
+        internal int EurekaSinglePullFloor { get; set; }
+        internal ulong EurekaSecondaryPullTargetId { get; set; }
+#endif
 		internal readonly FsdChestInteraction ChestInteraction;
         internal DeepDungeon.Fsd.Core.FarmingPlan? FarmingPlan;
         internal Action<string, object>? RecordDiagnostic;
@@ -58,6 +67,39 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime
         internal bool TerminalRoomObserved;
         internal bool TerminalReviewRequested;
         internal bool TerminalStayRequested;
+        internal int? OrthosBagBefore;
+        internal ulong OrthosDispatchedTerminal;
+        private DateTime orthosReceiptDeadline, orthosNextCheck;
+        internal bool VerifyOrthosDelivery()
+        {
+            if (OrthosBagBefore is not { } before) return true;
+            if (Duty.IsInDuty || Duty.IsTransitioning || Duty.StateReadFailed) return false;
+            var now = DateTime.UtcNow;
+            if (now < orthosNextCheck) return false;
+            orthosNextCheck = now.AddMilliseconds(250);
+            if (orthosReceiptDeadline == default) orthosReceiptDeadline = now.AddSeconds(20);
+            int? after = DeepDungeonLootTracker.TryGetItemCount(ResultAltarPolicy.OrthosTomestoneItemId,
+                out var count, out _) ? count : null;
+            bool failed = !DutyCompletionObserved || DutyFailureObserved || AttemptAborted || StatusIsError ||
+                !TerminalRoomObserved || TerminalRewardsRequired || FarmingPlan?.DungeonId != 3;
+            if (ResultAltarPolicy.CanConfirmTomestone(3, 100, ResultAltarPolicy.OrthosTerminalBaseId,
+                OrthosDispatchedTerminal, before, after, failed))
+            {
+                RecordDiagnostic?.Invoke("orthos-tomestone-received", new
+                    { before, after, terminal = OrthosDispatchedTerminal, outside = true });
+                Service.Log.Info($"[ResultRoom] Orthos Tomestone delivered after exit: {before} -> {after}");
+                OrthosBagBefore = null;
+                return true;
+            }
+            StatusLine = "已出本，等待正统神典石入包后再计次。";
+            if (failed || now >= orthosReceiptDeadline)
+            {
+                StatusLine = "出本后未确认正统神典石入包，保留存档并停止，不计次。";
+                StatusIsError = true;
+                RecordDiagnostic?.Invoke("orthos-delivery-unconfirmed", new { before, after, failed });
+            }
+            return false;
+        }
         internal bool AttemptAborted;
         internal string AttemptAbortReason = string.Empty;
         internal int HoardDiscoveries;
@@ -102,6 +144,10 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime
 			};
 			RunOptions = new RunOptionsProvider(defaults);
 			ChestInteraction = new FsdChestInteraction(configuration, RunOptions);
+#if NEWFOLDER3_U_MODULE
+            ChestInteraction.AllowEurekaBandedDispatch = () =>
+                EurekaWorkPolicy.CanCollectRevealedBandedChest(Duty, Knowledge.Floor);
+#endif
 		}
 
 	public CancellationToken Token => CancellationSource.Token;
@@ -111,7 +157,10 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime
 
     // Existing hate is an obligation, even for a mob we would not voluntarily pull.
     internal bool IsNewCombatTargetAllowed(IBattleChara target) =>
-        !IsPullExcluded(target) || Floor.EnemyChaseHelper.IsAggroedToPlayer(target.GameObjectId);
+#if NEWFOLDER3_U_MODULE
+        (EurekaCombatGate.Allows(this, target) || Floor.EnemyChaseHelper.IsAggroedToPlayer(target.GameObjectId)) &&
+#endif
+        (!IsPullExcluded(target) || Floor.EnemyChaseHelper.IsAggroedToPlayer(target.GameObjectId));
 
 	public void Cancel()
 	{
@@ -134,6 +183,9 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime
 		StatusLine = string.Empty;
 		DutyCompletionObserved = false;
 		DutyCompletionSequence = 0;
+        OrthosBagBefore = null;
+        OrthosDispatchedTerminal = 0;
+        orthosReceiptDeadline = orthosNextCheck = default;
 		DutyFailureObserved = false;
 		
 		ClearSuppressedCombatTargets();

@@ -93,6 +93,35 @@ internal static unsafe class StandaloneSpeedChecks
                 EventFramework.Available = false; controller.Update(); Require(backend.Released);
                 EventFramework.Available = true; Warm(); Require(!backend.Released);
             });
+#if NEWFOLDER3_U_MODULE
+            check("standalone-u70-self-cast-only-while-authorized-moving", () =>
+            {
+                config.LocalSpeedEnabled = true;
+                config.LocalSpeedMultiplier = 2.25f;
+                host.TerritoryType = 1105;
+                EventFramework.Dungeon->DeepDungeonId = 3;
+                EventFramework.Dungeon->Floor = 70;
+                host.Actors.Add(new StandaloneBattleNpc(0x3D1B, 31442, 200));
+                controller.Update();
+                Require(backend.Released);
+                DeepDungeon.Fsd.Core.EurekaOrthos.EurekaFerocitySpeed.Request(200, Environment.TickCount64 - 250);
+                controller.Update();
+                Require(backend.Released);
+                DeepDungeon.Fsd.Core.EurekaOrthos.EurekaFerocitySpeed.Request(200, Environment.TickCount64);
+                controller.Update();
+                Require(!backend.Released);
+                var liveLease = (SpeedLease)typeof(NativeSpeedBackend).GetField("lease", Private)!.GetValue(backend)!;
+                Require(Math.Abs(liveLease.Multiplier - 2.25f) < .0001f && liveLease.InstantStart);
+                DeepDungeon.Fsd.Core.EurekaOrthos.EurekaFerocitySpeed.Request(0, 0);
+                controller.Update();
+                Require(backend.Released);
+                host.Actors.Clear();
+                host.TerritoryType = 785;
+                EventFramework.Dungeon->DeepDungeonId = 2;
+                EventFramework.Dungeon->Floor = 100;
+                Warm();
+            });
+#endif
             check("standalone-master-off-releases", () =>
             { config.LocalSpeedEnabled = false; controller.Update(); Require(backend.Released); });
             check("standalone-ui-switch-and-multiplier-share-row", () =>

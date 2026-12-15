@@ -8,6 +8,18 @@ public enum FloorsetResumeKind { ContinueSave, RestartCycle, ReusePrepared, Swit
 public sealed record FloorsetPauseCheckpoint(ulong Character, uint Job, FarmingPlan Plan,
     FloorsetResumeKind Kind, SaveSlotSnapshot? Slot, int CompletedCycles, int Failures)
 {
+    // Older managed U attachments forced floor 21. Keep the authenticated save and
+    // source unchanged, and only correct the next new cycle after validating both plans.
+    public FloorsetPauseCheckpoint WithConfiguredRestart(int configured)
+    {
+        if (Plan is not { DungeonId: 3, FreeExploration: true, ManagedContinuation: true,
+                KeepSave: false, EndFloor: int end } || !IsValid() || Plan.StartFloor == configured ||
+            !FreeExplorationPolicy.NewSaveStarts(3).Contains(configured) || configured + 9 > end)
+            return this;
+        var updated = this with { Plan = Plan with { StartFloor = configured } };
+        return updated.IsValid() ? updated : this;
+    }
+
     public bool IsValid()
     {
         if (Character == 0 || Job == 0 || Plan == null || !Enum.IsDefined(Kind) ||
@@ -35,7 +47,7 @@ public static class FloorsetPausePolicy
 {
     public static bool Supports(FarmingPlan plan)
     {
-        if (!Enum.IsDefined(plan.Mode) || !Enum.IsDefined(plan.SaveUse) || plan.DungeonId is not (1 or 2 or 4) ||
+        if (!Enum.IsDefined(plan.Mode) || !Enum.IsDefined(plan.SaveUse) || !ExtensionDungeonCatalog.SupportsPlan(plan) ||
             plan.CurrentDutyOnly || plan.HoldAfterClear || plan.HoldOnFailure || plan.StopAfterFloor.HasValue ||
             plan.TargetCycles < 1 || plan.DungeonId != 4 && plan.Mode != FarmingMode.DeepProgression && !plan.RelicMaterial)
             return false;

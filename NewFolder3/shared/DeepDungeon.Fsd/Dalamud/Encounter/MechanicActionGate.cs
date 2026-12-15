@@ -5,13 +5,14 @@ using FFXIVClientStructs.FFXIV.Client.Game;
 namespace DeepDungeon.Fsd.Dalamud.Encounter;
 
 /// <summary>Applies mechanic action restrictions and observes calls for the active FSD floor.</summary>
-internal sealed unsafe class MechanicActionGate : IDisposable
+internal sealed unsafe partial class MechanicActionGate : IDisposable
 {
     private readonly EncounterMechanicHost _host;
     private Hook<ActionManager.Delegates.UseAction>? _use;
     private Hook<ActionManager.Delegates.UseActionLocation>? _location;
     internal bool ActionsBlocked { get; set; }
     internal bool CapturesActionCalls => _use?.IsEnabled == true && _location?.IsEnabled == true;
+    partial void RestrictOptionalAction(ActionType type, uint id, ulong target, ref bool blocked);
 
     internal MechanicActionGate(EncounterMechanicHost host)
     {
@@ -32,6 +33,7 @@ internal sealed unsafe class MechanicActionGate : IDisposable
     {
         var evidence = _host.CombatActionEvidence;
         bool blocked = ActionsBlocked;
+        RestrictOptionalAction(type, id, target, ref blocked);
         if (evidence == null)
             return !blocked && _use!.Original(self, type, id, target, extra, mode, route, area);
 
@@ -47,6 +49,7 @@ internal sealed unsafe class MechanicActionGate : IDisposable
     {
         var evidence = _host.CombatActionEvidence;
         bool blocked = ActionsBlocked;
+        RestrictOptionalAction(type, id, target, ref blocked);
         if (evidence == null)
             return !blocked && _location!.Original(self, type, id, target, location, extra, a7);
 

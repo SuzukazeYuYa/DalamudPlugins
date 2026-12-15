@@ -83,6 +83,7 @@ internal partial class FsdEngine
 
     private FsdControlResult StartFreeExploration(FsdStartRequest request, uint dungeon)
     {
+        if (!ExtensionDungeonExecution.ValidateStart(dungeon, out var moduleError)) return new(false, moduleError);
         if (request.StopAfterFloor.HasValue || request.DiagnosticStartFloor.HasValue || request.ResumeSlot.HasValue ||
             request.HoldOnFailure || request.HoldAfterClear || request.Scenario == FsdStartScenario.ControlledSurvey)
             return new(false, "自由探索不能混用診斷起點、停止層或保留現場參數。");
@@ -106,7 +107,7 @@ internal partial class FsdEngine
                 preferences.AggressiveChestInteraction, false, out var plan, out var error,
                 preferences.BlindSearchRangeEnabled, preferences.BlindSearchStartFloor, preferences.BlindSearchEndFloor, preferences.NoBlindSearch))
             return new(false, error);
-        plan = TaskContinuationPolicy.WithRetention(plan!, preferences.KeepSave);
+        plan = ExtensionDungeonExecution.BindIdentity(TaskContinuationPolicy.WithRetention(plan!, preferences.KeepSave));
         var session = new FarmingSession(plan);
         bool started = TryStartOutsideDutyFsd(() => CreateLocalFarmingScenario(session), cycles, infinite, null, out error);
         if (started) { _farmingError = null; _configuration.Save(); }

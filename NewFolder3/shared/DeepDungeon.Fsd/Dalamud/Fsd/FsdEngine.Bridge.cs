@@ -608,7 +608,7 @@ namespace DeepDungeon.Fsd.Dalamud
                 companions = new
                 {
                     farmingMode = activeHost?.Context?.FarmingPlan?.Mode.ToString(),
-                    rotationProvider = _configuration.Rotation.Provider.ToString(),
+                    rotationProvider = EffectiveRotation.Provider.ToString(),
                     rotationSuppressionActive = IsRunActive && activeHost?.Context?.FarmingPlan?.ReusesSave == true,
                     rotationDesiredEnabled = IsRunActive ? _rotationControl.DesiredEnabled : (bool?)null,
                     rotationConfigurationError = TryValidateRotation(out var rotationError) ? null : rotationError,

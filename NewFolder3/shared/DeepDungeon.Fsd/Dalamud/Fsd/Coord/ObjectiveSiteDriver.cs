@@ -26,7 +26,7 @@ namespace DeepDungeon.Fsd.Dalamud.Coord;
 /// fallback), work completes through probe/chest/intel postconditions in
 /// FloorKnowledge, and route order — not reward argmax — decides the head.
 /// </summary>
-internal sealed class ObjectiveSiteDriver : IDisposable
+internal sealed partial class ObjectiveSiteDriver : IDisposable
 {
     private readonly List<ObjectiveSite> _sites = new();
     private string _committedKey = "";
@@ -294,6 +294,9 @@ internal sealed class ObjectiveSiteDriver : IDisposable
             _failureOriginRoom = playerRoom;
             foreach (var key in _failedWorkKeys.Where(item =>
                          item.Value.Failure == FailureKind.Unreachable &&
+#if NEWFOLDER3_U_MODULE
+                         !(fk.DungeonId == 3 && item.Value.Kind == ObjectiveSiteKind.BandedHoard) &&
+#endif
                          item.Value.Exhaustion == null && item.Value.Kind is (ObjectiveSiteKind.Candidate or ObjectiveSiteKind.RoomProbe or
                              ObjectiveSiteKind.PassageSearch or ObjectiveSiteKind.BandedHoard or ObjectiveSiteKind.ConfirmedChest or ObjectiveSiteKind.Hoard))
                          .Select(item => item.Key).ToArray())
@@ -304,6 +307,13 @@ internal sealed class ObjectiveSiteDriver : IDisposable
             _lastRebuildMs = nowMs;
             RebuildWorkRoute(dd, evidence, fk, playerPos, playerRoom);
         }
+#if NEWFOLDER3_U_MODULE
+        if (TryEurekaDecision(dd, fk, evidence, playerPos))
+        {
+            EmitRouteRecord(fk);
+            return;
+        }
+#endif
         if (_routeWork.Count == 0)
         {
             // Non-route work may still exist (quota/passage sites are
@@ -428,6 +438,13 @@ internal sealed class ObjectiveSiteDriver : IDisposable
         _seenEvidenceVersion = evidence.Version;
         var policy = _policy?.Invoke() ?? default;
         _workPolicy = policy;
+        bool useEurekaHoardRules = false;
+#if NEWFOLDER3_U_MODULE
+        useEurekaHoardRules = fk.DungeonId == 3;
+        bool eurekaPickupPhase = useEurekaHoardRules && DeepDungeon.Fsd.Core.EurekaOrthos.EurekaRuntime.Enabled &&
+            DeepDungeon.Fsd.Core.EurekaOrthos.EurekaFloorPolicy.Matches(fk.DungeonId, Service.ClientState.TerritoryType, fk.Floor) &&
+            evidence.Available && _activity.PassageOpen && !_activity.InCombat;
+#endif
 
         // Floor geometry (anchors, legal rooms, pairwise paths, distance
         // estimator) is built once per floor generation, not per rebuild.
@@ -509,6 +526,9 @@ internal sealed class ObjectiveSiteDriver : IDisposable
         var optionalProb = new Dictionary<string, double>();
         var fact = FloorHoardProjection.ReadFact(fk, policy.SearchHoard, opportunity,
             policy.CanCollectRevealedHoard(fk.DungeonId, fk.HoardAcquired));
+#if NEWFOLDER3_U_MODULE
+        if (useEurekaHoardRules) fact = EurekaWorkPolicy.ProjectHoard(policy, fk, fact, eurekaPickupPhase);
+#endif
         bool searchUnknown = fact == HoardFact.Unknown && !fk.IntuitionUsePendingThisFloor;
         bool hasIntuition = fk.NativeIntuitionActive || fk.UsedIntuitionThisFloor;
         bool probeUnknownRooms = searchUnknown && hasIntuition;
@@ -625,7 +645,7 @@ internal sealed class ObjectiveSiteDriver : IDisposable
             var seen = fk.ObservedBandedChest;
             produced.Add(new ObjectiveSite(-2, ObjectiveSiteKind.BandedHoard, seen is { RoomIndex: >= 0 } chest ? chest.RoomIndex : exactRoom ?? playerRoom,
                 seen?.Position ?? exact ?? playerPos, 10f, 3f, ObjectiveSiteStatus.Open, Key: "banded-hoard")
-            { IncidentalHoard = !policy.SearchHoard });
+            { IncidentalHoard = useEurekaHoardRules || !policy.SearchHoard });
         }
 
         if (blindSearch)
@@ -667,6 +687,9 @@ internal sealed class ObjectiveSiteDriver : IDisposable
         var passage = SelectPassageGoal(dd, evidence, playerPos, dist, out bool searchExhausted);
         _selectedPassage = passage;
         var passageRoom = passage?.Room ?? -1;
+#if NEWFOLDER3_U_MODULE
+        LimitEurekaPassageLoot(dd, fk, produced, playerPos, playerRoom, passageRoom);
+#endif
         var passagePos = MapPos.TryGetRoomCenter(dd, passageRoom, out var passageAnchor)
             ? passageAnchor : passage?.Position ?? playerPos;
 
@@ -985,7 +1008,15 @@ internal sealed class ObjectiveSiteDriver : IDisposable
             _failedWorkKeys.ContainsKey("banded-hoard"), hoardWorkRemaining > 0, fk.IntuitionUsePendingThisFloor, blindCoverageGap,
             exhausted);
         bool hoardResolved = fk.HoardProjection.SearchStatus is HoardSearchStatus.Done or HoardSearchStatus.Exhausted ||
-            !policy.SearchHoard && fact == HoardFact.Revealed && _failedWorkKeys.ContainsKey("banded-hoard");
+            (!policy.SearchHoard || useEurekaHoardRules) && fact == HoardFact.Revealed && _failedWorkKeys.ContainsKey("banded-hoard");
+#if NEWFOLDER3_U_MODULE
+        // Keep the incomplete diagnostic, but do not pin an open exit on an unreachable guess.
+        if (!hoardResolved && useEurekaHoardRules && incompleteBlindSearch && passageOpen && !inCombatNow &&
+            evidence.Available && fact == HoardFact.Unknown && !fk.IntuitionUsePendingThisFloor &&
+            evidence.BandedChests.Count == 0 && _failedWorkKeys.Values.Any(v =>
+                v.Kind == ObjectiveSiteKind.Candidate && v.Failure == FailureKind.Unreachable))
+            hoardResolved = true;
+#endif
         fk.SearchObligationsResolved = hoardResolved;
 
         // Useful work = required work + selected candidates + admitted
@@ -1234,6 +1265,10 @@ internal sealed class ObjectiveSiteDriver : IDisposable
         {
             var key = SiteKey(site);
             if (!_failedWorkKeys.TryGetValue(key, out var failure)) return false;
+#if NEWFOLDER3_U_MODULE
+            if (_knowledge?.Floor?.DungeonId == 3 && site.Kind == ObjectiveSiteKind.BandedHoard)
+                return true; // U loot skips blocked coffers for the rest of this floor.
+#endif
             if (failure.Exhaustion is { } exhausted)
             {
                 if (exhausted.AppliesTo(_navigationMap, player, site.Position, offset: 0f)) return true;
@@ -1335,6 +1370,10 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 
     public void Dispose()
     {
+#if NEWFOLDER3_U_MODULE
+        DeepDungeon.Fsd.Core.EurekaOrthos.EurekaRuntime.Release(_geometryGeneration);
+        eurekaPolicy.Reset();
+#endif
         if (Active == this)
             Active = null;
         _sites.Clear();

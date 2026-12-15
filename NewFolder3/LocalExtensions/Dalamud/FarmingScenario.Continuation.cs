@@ -34,7 +34,7 @@ internal sealed partial class FarmingScenario
             return false;
         }
         session.ConfirmDutyAttachment();
-        BeginDuty(ctx, floor);
+        BeginDuty(ctx, floor, attached: true);
         ctx.StatusLine = $"按「{session.Plan.DisplayName}」接續第 {facts.Floor} 層。";
         ctx.RecordDiagnostic?.Invoke("local-mode-continuation-attached", new
         { plan = session.Plan, floor = facts.Floor, groupStart = floor, source = "verify-after-exit" });

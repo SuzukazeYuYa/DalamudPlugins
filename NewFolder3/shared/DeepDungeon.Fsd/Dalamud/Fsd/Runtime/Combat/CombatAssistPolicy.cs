@@ -13,7 +13,7 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime.Combat;
 /// Encapsulates target selection. Attacks are owned by the selected rotation plugin.
 /// Run-scoped state is maintained between calls.
 /// </summary>
-internal sealed class CombatAssistPolicy
+internal sealed partial class CombatAssistPolicy
 {
     private readonly ICombatTargetProvider _encounter = new EncounterTargetProvider();
     private readonly ICombatTargetProvider _default = new DefaultTargetProvider();
@@ -21,6 +21,9 @@ internal sealed class CombatAssistPolicy
     private DateTime _decisionFrame;
     internal string? TargetSource => _decision.Source;
     internal ulong SelectedId { get; private set; }
+#if NEWFOLDER3_U_MODULE
+    internal DateTime AttackDecisionAt { get; private set; }
+#endif
 
     internal void Suspend()
     {
@@ -105,11 +108,16 @@ internal sealed class CombatAssistPolicy
             if (player == null || player.IsDead) return;
             bool inCombat = Service.Condition[ConditionFlag.InCombat];
             float range = GetEngageRange();
-            var choice = SelectAttack(new(context, isBossFloor, inCombat, passageOpen, range,
-                context.Encounters.Read().Encounter), player.Position);
+            var request = new CombatTargetRequest(context, isBossFloor, inCombat, passageOpen, range,
+                context.Encounters.Read().Encounter);
+            var choice = SelectAttack(request, player.Position);
+            RestrictOptionalCombatChoice(request, ref choice);
             var target = choice.Target;
             SelectedId = target?.GameObjectId ?? 0;
             Apply(choice);
+#if NEWFOLDER3_U_MODULE
+            AttackDecisionAt = Service.Framework.LastUpdateUTC;
+#endif
             if (target == null)
             {
                 if (!inCombat && !passageOpen && Service.TargetManager.Target is IBattleChara previous &&
@@ -144,6 +152,8 @@ internal sealed class CombatAssistPolicy
             Service.Log.Error($"[CombatAssistPolicy] Tick error: {ex}");
         }
     }
+
+    partial void RestrictOptionalCombatChoice(in CombatTargetRequest request, ref CombatTargetChoice choice);
 
     internal float GetEngageRange()
     {

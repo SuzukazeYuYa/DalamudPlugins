@@ -30,7 +30,7 @@ internal partial class FsdEngine
         }
         if (_useExternalSave)
         {
-            string dungeonName = _configuration.Farming.DungeonId switch { 1 => "死者宮殿", 2 => "天之御柱", _ => "朝聖交錯路" };
+            string dungeonName = ExtensionDungeonCatalog.Name(_configuration.Farming.DungeonId);
             ImGui.TextWrapped($"請先打開挑戰「{dungeonName}」的存檔面板，再點擊「讀取原生存檔列表」讀取資料並選擇槽位。按所選模式續打；保檔與重開規則由下方選項決定。");
             if (ImGui.Button("讀取原生存檔列表"))
             {

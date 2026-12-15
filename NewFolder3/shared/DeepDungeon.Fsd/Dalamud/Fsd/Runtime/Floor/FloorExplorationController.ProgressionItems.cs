@@ -93,6 +93,10 @@ internal sealed partial class FloorExplorationController
             DungeonId == 4 ? ReadProgressionStock(dd, FloorInitPlanner.HastePomanderSlotIndex,
                 HasLocalPlayerStatus(PtHasteStatusId) || _pomanderManager.IsActive(FloorInitPlanner.HastePomanderSlotIndex)) : default);
         var decision = ProgressionItemPolicy.Decide(snapshot);
+#if NEWFOLDER3_U_MODULE
+        if (DungeonId == 3 && DeepDungeon.Fsd.Core.EurekaOrthos.EurekaRuntime.Enabled)
+            decision = DeepDungeon.Fsd.Core.EurekaOrthos.EurekaStrengthPolicy.Choose(Floor, snapshot);
+#endif
         if (decision.Item == ProgressionItem.None)
         {
             RecordProgressionItemDecision(dd, snapshot, decision, clearStone, "hold");

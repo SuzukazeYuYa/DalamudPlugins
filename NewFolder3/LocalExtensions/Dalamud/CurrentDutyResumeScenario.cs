@@ -111,6 +111,7 @@ internal sealed class CurrentDutyResumeScenario(FarmingPlan plan, int groupStart
         _exit ??= new(returnToEntrance: true, entranceNpcBaseId: dungeon.NpcDataId);
         if (!_exit.IsPrepared) _exit.Prepare(ctx);
         if (_exit.Update() != ExitOutcome.Completed) return;
+        if (!ctx.VerifyOrthosDelivery()) { _complete = ctx.StatusIsError; return; }
         ctx.StatusLine = "本組探索完成，已正常出本並保留存檔。";
         _complete = true;
     }

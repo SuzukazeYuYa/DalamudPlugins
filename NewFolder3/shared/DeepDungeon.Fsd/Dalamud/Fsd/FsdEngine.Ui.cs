@@ -404,6 +404,7 @@ namespace DeepDungeon.Fsd.Dalamud
 
                 DrawContinuationSourceChoice();
                 DrawFarmingOptions();
+                DrawExtensionDungeonPanel();
 
                     ImGui.Separator();
 

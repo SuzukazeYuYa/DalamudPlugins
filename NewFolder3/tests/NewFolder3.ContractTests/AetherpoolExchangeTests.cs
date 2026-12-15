@@ -43,7 +43,8 @@ internal static class AetherpoolExchangeTests
             session.ConfirmOwnedSaveDeleted(); session.CompleteAttempt(clear,0);
             Check("initial-check-not-reset-after-cleanup-"+id,session.InitialGripExchangeChecked && session.OwnedSlot==-1);
         }
-        Check("eo-not-enabled-without-official-support", AetherpoolExchangePolicy.GetDungeon(3)==null && !RelicFarmingPolicy.TryCreate(3,SaveUse.Create,21,1,false,new(false,true,true,false),out _,out _));
+        Check("eo-module-gated", (AetherpoolExchangePolicy.GetDungeon(3) != null) == ExtensionDungeonCatalog.Supports(3) &&
+            RelicFarmingPolicy.TryCreate(3,SaveUse.Create,21,1,false,new(false,true,true,false),out _,out _) == ExtensionDungeonCatalog.Supports(3));
         Check("legacy-mode-values-preserved",Enum.GetValues<FarmingMode>().Length==4 && (int)FarmingMode.Hoard==0 && (int)FarmingMode.Aetherpool==1 && (int)FarmingMode.DeepProgression==3);
         Check("unknown-default-settings-not-serialized",!JsonSerializer.Serialize(new FarmingSettings()).Contains("GripExchange"));
         Check("default-relic-flag-not-serialized",!JsonSerializer.Serialize(new FarmingSettings()).Contains("RelicMaterial"));

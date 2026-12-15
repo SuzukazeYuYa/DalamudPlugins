@@ -17,9 +17,11 @@ public static class ExternalSavePolicy
         uint dungeonId, out string error)
     {
         int maxFloor = dungeonId == 1 ? 200 : 100;
-        if (dungeonId is not (1 or 2 or 4) || selected.Index is < 0 or > 1 ||
+        if (!ExtensionDungeonCatalog.Supports(dungeonId) || selected.Index is < 0 or > 1 ||
             selected.Empty || !selected.Enterable || selected.RowFingerprint is not { Length: 64 } ||
-            string.IsNullOrWhiteSpace(selected.Identity))
+            string.IsNullOrWhiteSpace(selected.Identity) ||
+            ExtensionDungeonCatalog.TryGet(dungeonId, out _) &&
+                (fresh.Count != 2 || fresh.Select(s => s.Index).Distinct().Count() != 2 || fresh.Any(s => s.Index is < 0 or > 1)))
         {
             error = "來源、身份或可入場狀態未確認；請重新讀取原生存檔列表。";
             return false;

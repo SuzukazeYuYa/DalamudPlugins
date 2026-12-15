@@ -17,6 +17,10 @@ public static class FarmingSessionPolicy
 
     public static FarmingSessionDecision Decide(FarmingPlan plan, in FarmingAttemptResult result)
     {
+        if (result.DutyFailed && !result.DutyCompleted && !result.Aborted &&
+            TaskContinuationPolicy.RetryRetainedSave(plan) &&
+            TaskContinuationPolicy.ValidateMode(plan, result.EntryFloor, out _))
+            return new(false, result.EntryFloor, false, true, string.Empty);
         var decision = DecideMode(plan, result);
         return TaskContinuationPolicy.ApplyRetention(plan, result, decision);
     }
@@ -36,7 +40,7 @@ public static class FarmingSessionPolicy
         if (result.Aborted)
             return new(false, plan.StartFloor, ownsSave, false, "本次入本已中止，未計完成次數。");
         if (result.DutyFailed)
-            return plan.Mode == FarmingMode.DeepProgression
+            return plan.Mode == FarmingMode.DeepProgression || plan.Mode == FarmingMode.Hoard && ownsSave
                 ? new(false, plan.StartFloor, ownsSave, ownsSave, string.Empty)
                 : new(false, plan.StartFloor, ownsSave, false, "本次攻略失敗，未計完成次數。");
         if (plan.ReusesSave)

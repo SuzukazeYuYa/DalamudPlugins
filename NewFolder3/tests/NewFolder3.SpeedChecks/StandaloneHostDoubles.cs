@@ -25,17 +25,65 @@ namespace Dalamud.Plugin.Services
     using Dalamud.Game.ClientState.Conditions;
     public interface IClientState { uint TerritoryType { get; } bool IsLoggedIn { get; } }
     public interface ICondition { bool this[ConditionFlag flag] { get; } }
-    public interface IObjectTable { StandalonePlayer? LocalPlayer { get; } }
+    public interface IObjectTable : IEnumerable<Dalamud.Game.ClientState.Objects.Types.IGameObject>
+    { StandalonePlayer? LocalPlayer { get; } }
     public interface IPluginLog { void Warning(string message); }
-    public sealed class StandalonePlayer { public bool IsDead { get; set; } public bool IsCasting { get; set; } }
+    public sealed class StandalonePlayer : Dalamud.Game.ClientState.Objects.Types.IBattleChara
+    {
+        public bool IsDead { get; set; }
+        public bool IsCasting { get; set; }
+        public Dalamud.Game.ClientState.Objects.Enums.ObjectKind ObjectKind => Dalamud.Game.ClientState.Objects.Enums.ObjectKind.Player;
+        public uint BaseId => 0;
+        public uint GameObjectId => 100;
+        public uint CastActionId { get; set; }
+        public uint CastTargetObjectId { get; set; }
+    }
+    public sealed class StandaloneBattleNpc(uint baseId, uint actionId, uint targetId) : Dalamud.Game.ClientState.Objects.Types.IBattleChara
+    {
+        public bool IsDead => false;
+        public bool IsCasting => true;
+        public Dalamud.Game.ClientState.Objects.Enums.ObjectKind ObjectKind => Dalamud.Game.ClientState.Objects.Enums.ObjectKind.BattleNpc;
+        public uint BaseId => baseId;
+        public uint GameObjectId => 200;
+        public uint CastActionId => actionId;
+        public uint CastTargetObjectId => targetId;
+    }
     public sealed class StandaloneHost : IClientState, ICondition, IObjectTable, IPluginLog
     {
+        public List<Dalamud.Game.ClientState.Objects.Types.IGameObject> Actors { get; } = [];
         public uint TerritoryType { get; set; } = 770;
         public bool IsLoggedIn { get; set; } = true;
         public StandalonePlayer? LocalPlayer { get; set; } = new();
         public HashSet<ConditionFlag> Flags { get; } = [ConditionFlag.BoundByDuty, ConditionFlag.InDeepDungeon];
         public bool this[ConditionFlag flag] => Flags.Contains(flag);
+        public IEnumerator<Dalamud.Game.ClientState.Objects.Types.IGameObject> GetEnumerator()
+        {
+            if (LocalPlayer != null) yield return LocalPlayer;
+            foreach (var actor in Actors) yield return actor;
+        }
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
         public void Warning(string message) { }
+    }
+}
+namespace Dalamud.Game.ClientState.Objects.Enums
+{
+    public enum ObjectKind { Player, BattleNpc }
+}
+namespace Dalamud.Game.ClientState.Objects.Types
+{
+    using Dalamud.Game.ClientState.Objects.Enums;
+    public interface IGameObject
+    {
+        ObjectKind ObjectKind { get; }
+        uint BaseId { get; }
+        uint GameObjectId { get; }
+    }
+    public interface IBattleChara : IGameObject
+    {
+        bool IsDead { get; }
+        bool IsCasting { get; }
+        uint CastActionId { get; }
+        uint CastTargetObjectId { get; }
     }
 }
 namespace FFXIVClientStructs.FFXIV.Client.Game.Event

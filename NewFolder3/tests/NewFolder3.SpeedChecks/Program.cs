@@ -32,6 +32,17 @@ Check("boss-killed-but-same-floor-stays-released", () =>
 {
     for (int i = 0; i < 100; i++) Assert(!Decide(context: Normal(10) with { Kind = FloorKind.Boss }).Apply);
 });
+Check("u70-targeted-ferocity-grants-configured-speed-immediately", () =>
+{
+    var context = new SpeedContext(new(1105, 3, 70), true, true, true, true, FloorKind.Boss,
+        "U70 Ferocity target", EmergencyFerocity: true);
+    var decision = SpeedPolicy.Decide(Request() with { Multiplier = 2.25f }, context, false);
+    Assert(decision.Apply && decision.InstantStart && decision.Multiplier == 2.25f);
+    var lease = SpeedLease.Create(decision, context, 1000);
+    Assert(lease.Allows(context, 1001));
+    Assert(!lease.Allows(context with { EmergencyFerocity = false }, 1001));
+    Assert(!SpeedPolicy.Decide(Request(), context with { Identity = new(1105, 3, 71) }, false).Apply);
+});
 Check("result-floor-authorized", () => Assert(Decide(context: Normal(100) with { Kind = FloorKind.Result }).Apply));
 foreach (var (territory, dungeon, floor) in new[] { (607u, 1u, 200), (785u, 2u, 100), (1108u, 3u, 100), (1290u, 4u, 100) })
     Check("final-reward-layer-" + dungeon, () =>

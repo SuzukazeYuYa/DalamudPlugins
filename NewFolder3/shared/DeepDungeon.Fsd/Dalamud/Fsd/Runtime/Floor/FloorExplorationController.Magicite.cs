@@ -12,12 +12,12 @@ internal sealed partial class FloorExplorationController
 
     internal void ObserveMagiciteUse(byte typeId)
     {
-        if (DungeonId != 2 || IsDisposed || typeId is < 1 or > 4) return;
+        if (DungeonId is not (2 or 3) || IsDisposed || typeId is < 1 or > 4) return;
         _ctx?.Knowledge.Floor?.RecordConfirmedStoneUse(typeId);
         ObserveLocalRelicMagiciteConfirmation(typeId);
         if (ItemUse.Pending is { Key.Kind: FloorItemUseKind.Stone } pending && pending.Key.ItemId == typeId)
             pending.ObserveAuthoritativeConfirmation();
-        _magiciteAwaitingRelease = true;
+        _magiciteAwaitingRelease = DungeonId == 2;
         RecordReplayEvent("magicite-use-observed", new { floor = Floor, typeId });
     }
 
@@ -63,9 +63,9 @@ internal sealed partial class FloorExplorationController
 
     private unsafe byte SelectSilverOvercapStone(InstanceContentDeepDungeon* dd)
     {
-        if (dd->DeepDungeonId == 2)
+        if (dd->DeepDungeonId is 2 or 3)
         {
-            if (UsesProgressionItemPolicy && !CanSpendProgressionCurrentFloorItem()) return 0;
+            if (dd->DeepDungeonId == 2 && UsesProgressionItemPolicy && !CanSpendProgressionCurrentFloorItem()) return 0;
             return HohMagicitePolicy.ShouldUse(dd->Floor, overflow: true, alreadyUsedThisFloor: false)
                 ? FindAvailableHohMagicite(dd) : (byte)0;
         }

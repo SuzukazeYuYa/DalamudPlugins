@@ -1,0 +1,25 @@
+<Project>
+  <PropertyGroup>
+    <EnableEurekaOrthosModule Condition="'$(EnableEurekaOrthosModule)' == ''">true</EnableEurekaOrthosModule>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(EnableEurekaOrthosModule)' == 'true'">
+    <DefineConstants>$(DefineConstants);NEWFOLDER3_U_MODULE</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(EnableEurekaOrthosModule)' == 'true' And '$(MSBuildProjectName)' == 'DeepDungeon.Fsd.Core'">
+    <Compile Include="$(MSBuildThisFileDirectory)Core/**/*.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(EnableEurekaOrthosModule)' == 'true' And '$(MSBuildProjectName)' == 'DeepDungeon.Fsd.Dalamud'">
+    <Compile Include="$(MSBuildThisFileDirectory)Dalamud/**/*.cs" />
+    <EmbeddedResource Include="$(MSBuildThisFileDirectory)FloorMaps/*.map.gz" LogicalName="Fsd.EurekaOrthos.FloorMaps.%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(EnableEurekaOrthosModule)' == 'true' And '$(MSBuildProjectName)' == 'NewFolder3'">
+    <Compile Include="$(MSBuildThisFileDirectory)Host/**/*.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(EnableEurekaOrthosModule)' == 'true' And '$(MSBuildProjectName)' == 'DeepDungeon.MechanicRuntime'">
+    <Compile Include="$(MSBuildThisFileDirectory)Mechanics/**/*.cs" />
+    <InternalsVisibleTo Include="NewFolder3.ContractTests" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(EnableEurekaOrthosModule)' == 'true' And '$(MSBuildProjectName)' == 'NewFolder3.SpeedChecks'">
+    <Compile Include="$(MSBuildThisFileDirectory)Core/EurekaFerocitySpeed.cs" />
+  </ItemGroup>
+</Project>

@@ -105,7 +105,9 @@ internal sealed partial class FarmingScenario
     private bool TryReconcileFailedSave(RunContext ctx, in FarmingAttemptResult result,
         ref FarmingSessionDecision decision)
     {
-        if (!result.DutyFailed || !decision.RecoverFailure || !TaskContinuationPolicy.CanDeleteSave(session.Plan)) return true;
+        if (!result.DutyFailed || !decision.RecoverFailure ||
+            !TaskContinuationPolicy.CanDeleteSave(session.Plan) && !TaskContinuationPolicy.RetryRetainedSave(session.Plan))
+            return true;
         if (_verifiedFailedSave == null)
         {
             if (_failureVerification == null)
@@ -121,14 +123,15 @@ internal sealed partial class FarmingScenario
             if (verified.Outcome != EntryOutcome.SourceVerified || _failureSource?.Pinned is not { } source)
             { ctx.StatusIsError = true; _complete = true; return false; }
             _verifiedFailedSave = source;
-            if (source.Enterable) session.BindFailedSaveCheckpoint(source);
+            decision = FailedAttemptRecoveryPolicy.Reconcile(session.Plan, decision, source, session.SecondSave);
+            if (source.Enterable && decision.RecoverFailure) session.BindFailedSaveCheckpoint(source);
             ctx.RecordDiagnostic?.Invoke("local-failure-save-reconciled", new
             { source.Index, source.StartFloor, source.Enterable, source.RowFingerprint,
-                recovery = source.Enterable ? "resume-current-save" : "delete-verified-save-and-restart" });
+                recovery = !decision.RecoverFailure ? "preserve-and-stop" : source.Enterable ? "resume-current-save" : "delete-verified-save-and-restart" });
             _failureVerification.Dispose();
             _failureVerification = null;
         }
-        decision = FailedAttemptRecoveryPolicy.Reconcile(session.Plan, decision, _verifiedFailedSave.Value);
+        else decision = FailedAttemptRecoveryPolicy.Reconcile(session.Plan, decision, _verifiedFailedSave.Value, session.SecondSave);
         return true;
     }
 }

@@ -171,7 +171,7 @@ namespace DeepDungeon.Fsd.Dalamud
                 _configuration.NecromancerFsdScenarioIndex = 1;
                 _configuration.Save();
             }
-            if (_configuration.Farming.DungeonId is not (1 or 2 or 4))
+            if (!ExtensionDungeonCatalog.Supports(_configuration.Farming.DungeonId))
                 _configuration.Farming.DungeonId = 4;
             int index = _configuration.Farming.DungeonId == 4
                 ? Math.Clamp(_configuration.NecromancerFsdScenarioIndex, 0, 1)
@@ -321,6 +321,9 @@ namespace DeepDungeon.Fsd.Dalamud
                 _ddHost?.FloorController.CameraChestPosition, DateTime.UtcNow,
                 _ddHost?.FloorController.BossRequestsNorthCamera == true);
             UpdateCompanionControls();
+#if NEWFOLDER3_U_MODULE
+            TickEurekaRotation();
+#endif
             if (_detailedMapCatalogManager.ActiveRunSnapshot != null &&
                 _ddHost?.FsdActive != true)
             {

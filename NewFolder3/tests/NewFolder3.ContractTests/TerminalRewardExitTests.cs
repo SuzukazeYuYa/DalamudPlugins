@@ -99,13 +99,36 @@ internal static class TerminalRewardExitTests
         });
         Check("native-final-exit-identities-cover-all-supported-dungeons", () =>
         {
-            foreach (var (dungeon, floor) in new (uint, int)[] { (1, 200), (2, 100), (4, 100) })
+            foreach (var (dungeon, floor) in new (uint, int)[] { (1, 200), (2, 100), (3, 100), (4, 100) })
             {
                 Assert(TerminalRewardExitPolicy.TryGetExitBaseId(dungeon, floor, out var exit) && exit == 2005809);
                 Assert(!TerminalRewardExitPolicy.TryGetExitBaseId(dungeon, floor - 10, out _));
                 Assert(!TerminalRewardExitPolicy.TryGetExitBaseId(dungeon, 30, out _));
             }
             Assert(!TerminalRewardExitPolicy.TryGetExitBaseId(0, 100, out _));
+        });
+        Check("orthos-requires-dispatch-and-inventory-gain", () =>
+        {
+            Assert(ResultAltarPolicy.TryGet(3,100,out var altar) && altar.BaseId == 2013285);
+            Assert(!ResultAltarPolicy.TryGet(3,99,out _));
+            Assert(!ResultAltarPolicy.CanConfirm(altar,42,42,false,0,1,0,123,false));
+            bool Received(int? before,int? after, ulong id=42, bool failed=false) =>
+                ResultAltarPolicy.CanConfirmTomestone(3,100,altar.BaseId,id,before,after,failed);
+            bool Exit(bool gone=true,long after=5,ulong prior=0,ulong exit=123,int? baseline=2,bool failed=false) =>
+                ResultAltarPolicy.CanLeaveOrthos(3,100,42,gone,4,after,prior,exit,baseline,failed);
+            Assert(Exit() && !Exit(false) && !Exit(after:4) && !Exit(prior:123) && !Exit(exit:0));
+            Assert(!Exit(baseline:null) && !Exit(failed:true) && !Received(2,2));
+            Assert(!Received(null,1) && !Received(0,null) && !Received(2,2) && !Received(2,1));
+            Assert(!Received(0,1,0) && !Received(0,1,42,true) && Received(2,3));
+        });
+        Check("orthos-infinite-free-exploration-gates-cycle-on-reward", () =>
+        {
+            var eo = plan with { DungeonId = 3, FreeExploration = true, EndFloor = 100, Infinite = true };
+            var facts = receipt with { DungeonId = 3, Floor = 100 };
+            Assert(!TerminalRewardExitPolicy.ShouldContinue(eo,facts with { RewardsPending = true }));
+            Assert(TerminalRewardExitPolicy.ShouldContinue(eo,facts));
+            var next = FarmingSessionPolicy.Decide(eo,new(91,true,false,false,false));
+            Assert(next.CountCycle && next.NextFloor == 1 && next.Error.Length == 0);
         });
         Check("wrong-terminal-or-failed-run-retains-save", () =>
         {
@@ -125,7 +148,7 @@ internal static class TerminalRewardExitTests
         })
             Check("other-mode-or-diagnostic-" + count, () =>
                 Assert(!TerminalRewardExitPolicy.ShouldContinue(diagnostic, receipt)));
-        foreach (uint dungeon in new uint[] { 1, 2, 4 })
+        foreach (uint dungeon in new uint[] { 1, 2, 3, 4 })
         {
             var normal = plan with { DungeonId = dungeon };
             int max = normal.MaxFloor, entry = normal.TerminalEntryFloor;

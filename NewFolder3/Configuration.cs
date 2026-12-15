@@ -7,7 +7,7 @@ using System.Security.Cryptography;
 namespace NewFolder3;
 
 [Serializable]
-public sealed class Configuration : IPluginConfiguration, IFsdSettingsStore
+public sealed partial class Configuration : IPluginConfiguration, IFsdSettingsStore
 {
     [NonSerialized]
     private IDalamudPluginInterface? _pluginInterface;

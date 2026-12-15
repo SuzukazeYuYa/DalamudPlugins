@@ -39,9 +39,14 @@ internal static class FloorWorkPolicyBuilder
         var openGold = !discoveryOnly && options.OpenGold;
         var openSilver = !discoveryOnly && options.OpenSilver;
         var openBronze = !discoveryOnly && options.OpenBronze;
-        return new FloorWorkPolicy(
+        var result = new FloorWorkPolicy(
             searchHoard, discoveryOnly, harvest,
             openGold, openSilver, openBronze)
         { AllowBlindHoardSearch = FreeBlindSearchPolicy.AllowsBlind(plan, floor) };
+#if NEWFOLDER3_U_MODULE
+        if (plan?.DungeonId == 3)
+            return EurekaWorkPolicy.Adapt(plan, options, result, floor, Service.ClientState.TerritoryType);
+#endif
+        return result;
     }
 }

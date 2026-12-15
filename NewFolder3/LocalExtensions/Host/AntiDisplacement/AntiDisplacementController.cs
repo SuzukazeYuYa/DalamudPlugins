@@ -63,6 +63,18 @@ internal sealed class AntiDisplacementController(Configuration configuration, IC
             dungeon->DeepDungeonId, dungeon->Floor, Environment.CurrentManagedThreadId, true);
     }
 
+    internal bool IsActiveFor(uint territory, uint dungeon, int floor)
+    {
+        var current = Volatile.Read(ref frame);
+        if (!configuration.AntiDisplacementEnabled || !requested || disposed || faulted ||
+            !current.Enabled || native?.Enabled != true ||
+            current.Scene.Territory != territory || current.Scene.Dungeon != dungeon || current.Scene.Floor != floor)
+            return false;
+        var live = ReadScene();
+        return KnockbackProtectionPolicy.Decide(true, current.Scene, live, current.At, Environment.TickCount64,
+            Environment.CurrentManagedThreadId, new(live.Actor, 0, 1, 0, 0, 0)).Suppress;
+    }
+
     private Decision Decide(Motion motion)
     {
         var current = Volatile.Read(ref frame);

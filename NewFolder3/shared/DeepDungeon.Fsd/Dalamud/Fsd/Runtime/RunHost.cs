@@ -242,10 +242,20 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime
 				_lastStatus = _context.StatusLine ?? string.Empty;
 				_lastStatusIsError = _context.StatusIsError;
 
-				if (_context.Duty.IsInDuty && _context.EntryReadyForDuty && !_context.StatusIsError)
+                bool moduleReady = _attachedScenario is not Scenarios.FarmingScenario moduleScenario || moduleScenario.AllowExtensionControllers();
+				if (_context.Duty.IsInDuty && _context.EntryReadyForDuty && !_context.StatusIsError && moduleReady)
 					UpdateControllers(framework);
                 else
+                {
                     _floorController.SuspendBossMovement();
+                    if (_attachedScenario is Scenarios.FarmingScenario { ExtensionControllersHeld: true })
+                    {
+                        _floorController.CancelActiveMovement();
+                        _context.Navigator.CancelAll();
+                        _context.CombatAssist.Suspend();
+                        ((Scenarios.FarmingScenario)_attachedScenario).UpdateHeldExtensionControllers();
+                    }
+                }
 
 				if (_context.TerminalStayRequested)
 				{

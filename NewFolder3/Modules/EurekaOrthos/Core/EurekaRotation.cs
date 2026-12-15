@@ -1,0 +1,108 @@
+namespace DeepDungeon.Fsd.Core.EurekaOrthos;
+
+// Host-independent inputs. Job gauges live in the individual job adapters.
+public readonly record struct EurekaCombatFrame(int Level, int Mp, int MaxMp, bool InCombat,
+    bool Moving, bool AbilitySealed, bool Boss, bool HasTarget, float HpRatio,
+    float DotSeconds, bool AllowArea, bool IdleRecovery, float GcdLeft, uint RecentGcd = 0, bool AwaitingFireProc = false);
+
+public enum EurekaAim { Target, Self, Area }
+public readonly record struct EurekaSpell(uint Id, EurekaAim Aim = EurekaAim.Target, bool Ability = false,
+    bool InstantOnly = false);
+public interface IEurekaJobRotation<TGauge>
+{
+    uint Job { get; }
+    bool Supports(int level);
+    IEnumerable<EurekaSpell> Choose(EurekaCombatFrame frame, TGauge gauge);
+}
+
+public sealed class EurekaRotationSession
+{
+    public long NextCheck, EmergencyUntil, FireShiftUntil;
+    public int Floor;
+    public long LastDiagnostic;
+    public uint Pending { get; private set; }
+    public uint PendingTarget { get; private set; }
+    private bool pendingAbility;
+    private uint lastGcd;
+    public long LastGcdAt { get; private set; }
+    public int LoggedMp = -1;
+    public uint RecentGcd(long now) => now - LastGcdAt is >= 0 and <= 3000 ? lastGcd : 0;
+    private long sent;
+    private long areaAt;
+    private ulong areaCenter;
+    public ulong ExtraTarget { get; private set; }
+    public ulong LastExtra;
+    public long LastExtraAt;
+    public int PackSize { get; private set; }
+
+    public void ClearPack()
+    {
+        PackSize = 0;
+        areaCenter = ExtraTarget = 0;
+    }
+
+    public void Reset(int floor)
+    {
+        Floor = floor;
+        Pending = 0;
+        PendingTarget = 0;
+        lastGcd = 0;
+        LastGcdAt = 0;
+        LoggedMp = -1;
+        FireShiftUntil = EmergencyUntil = NextCheck = LastExtraAt = 0;
+        LastExtra = 0;
+        LastDiagnostic = 0;
+        ClearPack();
+    }
+
+    public void PublishPack(long now, ulong center, int engaged, int nearby, ulong extra)
+    {
+        ClearPack();
+        // No proactive pulls. Any idle bystander also vetoes area damage.
+        if (center == 0 || engaged != nearby || nearby is < 3 or > 4 || extra != 0) return;
+        areaAt = now;
+        areaCenter = center;
+        PackSize = engaged;
+    }
+
+    public bool Fresh(long now, ulong center) =>
+        center != 0 && center == areaCenter && now-areaAt is >= 0 and <= 180;
+
+    public bool AllowArea(long now, ulong center, int verified, bool safe) =>
+        safe && Fresh(now,center) && PackSize is 3 or 4 && PackSize == verified && ExtraTarget == 0;
+
+    public void Sent(uint action, long now, bool ability = false, uint target = 0)
+    {
+        Pending = action;
+        PendingTarget = target;
+        pendingAbility = ability;
+        sent = now;
+        NextCheck = now+100;
+    }
+
+    public bool ObserveResult(uint action, long now, bool confirmed)
+    {
+        if (Pending == 0 || Pending != action) return false;
+        if (!pendingAbility)
+        {
+            lastGcd = confirmed ? action : 0;
+            LastGcdAt = now;
+            LoggedMp = -1;
+        }
+        Pending = 0;
+        PendingTarget = 0;
+        return true;
+    }
+
+    public bool Waiting(long now, bool castingOrQueued)
+    {
+        if (castingOrQueued) return true;
+        if (Pending == 0) return false;
+        // Failed/cancelled requests must not poison the next decision. Never
+        // infer gauge changes from acceptance, re-read live resources instead.
+        if (now-sent < 750) return true;
+        Pending = 0;
+        PendingTarget = 0;
+        return false;
+    }
+}

@@ -128,7 +128,13 @@ internal sealed class CoordPipeline
         var protectsCommit = false;
         if (_objectiveOp != null)
         {
-            var status = _objectiveOp.Tick(facts, native, now, AuthorityFor(_objectiveOp));
+            var authority = AuthorityFor(_objectiveOp);
+#if NEWFOLDER3_U_MODULE
+            if (planForHazards && (_objectiveOp is SiteWorkOp { OrthosCandidate:true } ||
+                _objectiveOp is OpenChestOp { Orthos:true }))
+                authority = new(false,0,dt);
+#endif
+            var status = _objectiveOp.Tick(facts, native, now, authority);
             if (status == OpStatus.Running)
             {
                 protectsCommit = _objectiveOp.ProtectsCommit;
@@ -351,8 +357,17 @@ internal sealed class CoordPipeline
             op = head.Value.Kind switch
             {
                 ObjectiveSiteKind.ConfirmedChest
-                    => new OpenChestOp((uint)head.Value.ActorId, sb.Floor.ChestLedger, head.Value.Position),
-                ObjectiveSiteKind.BandedHoard => new CollectHoardOp(sb.Floor, head.Value.Position, head.Value.IncidentalHoard),
+                    => new OpenChestOp((uint)head.Value.ActorId, sb.Floor.ChestLedger, head.Value.Position)
+#if NEWFOLDER3_U_MODULE
+                        { Orthos = sb.Floor.DungeonId == 3 }
+#endif
+                        ,
+                ObjectiveSiteKind.BandedHoard => new CollectHoardOp(sb.Floor, head.Value.Position, head.Value.IncidentalHoard
+#if NEWFOLDER3_U_MODULE
+                    , sb.Floor.DungeonId == 3 ? () => EurekaWorkPolicy.CanCollectRevealedBandedChest(
+                        sb.Floor, Service.ClientState.TerritoryType, Environment.TickCount64) : null
+#endif
+                    ),
                 ObjectiveSiteKind.Passage
                     => new ExitPassageOp(
                         facts.PassageDestination ?? head.Value.Position,
@@ -364,7 +379,11 @@ internal sealed class CoordPipeline
                         () => _lastFacts.PassageActorPosition, head.Value.ActorId),
                 ObjectiveSiteKind.Quota
                     => new ChaseMobsOp(FloorObjectiveKind.FinishCombatBeforePassage),
-                _ => new SiteWorkOp(head.Value, token, () => sb.Floor.HoardProjection.Fact is HoardFact.Revealed or HoardFact.Acquired),
+                _ => new SiteWorkOp(head.Value, token, () => sb.Floor.HoardProjection.Fact is HoardFact.Revealed or HoardFact.Acquired
+#if NEWFOLDER3_U_MODULE
+                    , sb.Floor.DungeonId == 3
+#endif
+                    ),
             };
             _workOperations[token] = op;
         }

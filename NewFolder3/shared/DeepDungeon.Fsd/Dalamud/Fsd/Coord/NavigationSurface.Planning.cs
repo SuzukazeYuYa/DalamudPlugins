@@ -23,7 +23,7 @@ internal sealed partial class NavigationSurface
     private int _backgroundGeneration = -1;
     private PendingPlan? _pendingPlan;
     private Vector2? _lastAttackApproachGoal;
-    private NavBitmap? _observedMap;
+    private INavigationGrid? _observedMap;
     private INavigationGrid? _currentTerrain;
     private IReadOnlyList<Vector3> _rawPath = [];
     private PlannerDiagnostics _planDiagnostics;
@@ -54,6 +54,10 @@ internal sealed partial class NavigationSurface
         var cancellation = new CancellationTokenSource();
         var incumbent = new RiskIncumbent();
         var token = cancellation.Token;
+#if NEWFOLDER3_U_MODULE
+        bool useEurekaBoss30 = TryEurekaBoss30(request, out float eurekaCastRemaining);
+        bool useEurekaFloorEscape = TryEurekaFloorEscape(request);
+#endif
         var work = Task.Run(() =>
         {
             token.ThrowIfCancellationRequested();
@@ -62,6 +66,9 @@ internal sealed partial class NavigationSurface
                 _backgroundPlanner.ResetRoute();
                 _backgroundGeneration = generation;
             }
+#if NEWFOLDER3_U_MODULE
+            if (useEurekaFloorEscape && PlanEurekaFloorEscape(request, token) is { } escape) return escape;
+#endif
             var workerRequest = request;
             if (request is { Encounter: not null, AttackApproachTarget: 0 })
             {
@@ -76,7 +83,11 @@ internal sealed partial class NavigationSurface
                         terrain, [], diagnostics));
                 } };
             }
-            return MeasurePlan(_backgroundPlanner, workerRequest, token);
+            var result = MeasurePlan(_backgroundPlanner, workerRequest, token);
+#if NEWFOLDER3_U_MODULE
+            if (useEurekaBoss30) result = ImproveEurekaBoss30(request, result, eurekaCastRemaining, token);
+#endif
+            return result;
         }, token);
         _pendingPlan = new(++_planSequence, generation, request, _lastDirection, cancellation, work, incumbent);
     }
@@ -148,6 +159,10 @@ internal sealed partial class NavigationSurface
         var current = _observed.Displacement ?? snapshot?.Displacement;
         if (!NativeDisplacementObservation.SameMotion(before, current))
             return "displacement-changed";
+#if NEWFOLDER3_U_MODULE
+        if (_eurekaLocalTerrain != null && EurekaFloorEscape.RejectPulseFallback(snapshot, route, _observed.Position))
+            return "u-pulse-no-safe-exit";
+#endif
         if (!ReferenceEquals(route.Points, _route?.Points) &&
             !NavigationPlanner.CanReachPlannedLaunch(route, _observed, speed))
             return "planned-launch-out-of-reach";
@@ -180,6 +195,9 @@ internal sealed partial class NavigationSurface
     private void AdoptPlan(long id, in NavigationRequest request, PlanCompletion result)
     {
         var route = result.Route;
+#if NEWFOLDER3_U_MODULE
+        if (_eurekaLocalTerrain != null) route = route with { AllowCorrection = false };
+#endif
         // The approach and the precise search belong to the same attack claim.
         // A search still in progress does not revoke an already safe approach.
         if (request.Region != null && _route is { Reason: "attack-approach" } &&
@@ -233,3 +251,5 @@ internal sealed partial class NavigationSurface
         }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
     }
 }
+
+

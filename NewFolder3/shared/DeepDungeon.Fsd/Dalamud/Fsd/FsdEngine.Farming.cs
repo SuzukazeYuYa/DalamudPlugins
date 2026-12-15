@@ -10,7 +10,8 @@ internal partial class FsdEngine
 {
     private string? _farmingError;
     private static readonly string[] HoardFloorsetLabels = ["21–30 層", "31–40 層"];
-    private static readonly string[] FarmingDungeonLabels = ["朝聖交錯路", "死者宮殿", "天之御柱"];
+    private static readonly uint[] FarmingDungeonIds = new uint[] { 4, 1, 2 }.Concat(ExtensionDungeonCatalog.AdditionalIds()).ToArray();
+    private static readonly string[] FarmingDungeonLabels = FarmingDungeonIds.Select(ExtensionDungeonCatalog.Name).ToArray();
 
     private bool IsFixedFloorsetHoard => _configuration.Farming.DungeonId == 4 &&
         _fsfScenarioIndex is 0 or 1 &&
@@ -25,22 +26,12 @@ internal partial class FsdEngine
     private void DrawFarmingSelection(bool running)
     {
         var settings = _configuration.Farming;
-        int dungeon = settings.DungeonId switch
-        {
-            1 => 1,
-            2 => 2,
-            _ => 0
-        };
+        int dungeon = Math.Max(0, Array.IndexOf(FarmingDungeonIds, settings.DungeonId));
         ImGui.BeginDisabled(running);
         ImGui.SetNextItemWidth(260);
         if (ImGui.Combo("地宮##fsdDungeon", ref dungeon, FarmingDungeonLabels, FarmingDungeonLabels.Length))
         {
-            settings.DungeonId = dungeon switch
-            {
-                1 => 1u,
-                2 => 2u,
-                _ => 4u
-            };
+            settings.DungeonId = FarmingDungeonIds[dungeon];
             if (settings.DungeonId != 4)
             {
                 _fsfScenarioIndex = 1;
@@ -213,7 +204,7 @@ internal partial class FsdEngine
         }
         ImGui.EndDisabled();
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip("到達目標後保留存檔。啟動前可設定次數。");
+            ImGui.SetTooltip("保留達標存檔。團滅不計次，確認本任務存檔已失敗時刪除重開，仍可進入的存檔會續打。");
         ImGui.SameLine();
         bool preparedOnly = !_configuration.Farming.RelicMaterial && !_configuration.Farming.FreeExploration &&
             _configuration.Farming.Mode is FarmingMode.Aetherpool or FarmingMode.HoardDiscovery;
@@ -246,6 +237,8 @@ internal partial class FsdEngine
 
     public FsdControlResult StartSelectedFarming(FsdStartRequest request)
     {
+        if (!ExtensionDungeonCatalog.Supports(_configuration.Farming.DungeonId))
+            return new(false, "此地宮的自由探索模組未啟用，請重新選擇地宮。");
         if (Service.ClientState.TerritoryType == MasterPlayer.MechanicRuntime.EncounterCatalog.StandalonePt99Territory)
         {
             if (request.StopAfterFloor.HasValue || request.DiagnosticStartFloor.HasValue || request.ResumeSlot.HasValue ||
@@ -259,7 +252,8 @@ internal partial class FsdEngine
             return new(true, Scenario: StandalonePt99Scenario.Title);
         }
         var settings = _configuration.Farming;
-        uint dungeonId = settings.DungeonId is 1 or 2 ? settings.DungeonId : 4u;
+        if (!ExtensionDungeonCatalog.Supports(settings.DungeonId)) return new(false, "此地宮的自由探索模組未啟用，請重新選擇地宮。");
+        uint dungeonId = settings.DungeonId;
         bool pt = dungeonId == 4;
         if (request.Scenario == FsdStartScenario.ControlledSurvey)
             return new FsdControlResult(false, "妖宮受控採集已移除。");
@@ -321,7 +315,7 @@ internal partial class FsdEngine
         bool validDiagnosticStart = dungeonId switch
         {
             1 => diagnosticStartFloor is 1 or 51,
-            2 => diagnosticStartFloor is 1 or 21,
+            2 or 3 => diagnosticStartFloor is 1 or 21,
             _ => diagnosticStartFloor is 1 or 21 or 31 or 51 or 71
         };
         if (!hoardReview && diagnosticStartFloor is { } checkpoint && (mode != FarmingMode.DeepProgression ||
@@ -343,7 +337,8 @@ internal partial class FsdEngine
             error = "原副本接續只支援保留現場的測試，須指定來源槽位與目前所在層段起點。";
             return false;
         }
-        plan = TaskContinuationPolicy.WithRetention(ConfigureGripExchange(plan), request.KeepSave);
+        if (!ExtensionDungeonExecution.ValidateStart(dungeonId, out error)) return false;
+        plan = ExtensionDungeonExecution.BindIdentity(TaskContinuationPolicy.WithRetention(ConfigureGripExchange(plan), request.KeepSave));
         cycles = plan.TargetCycles;
         infinite = plan.Infinite;
         var session = new FarmingSession(plan, resumeSlot ?? -1);

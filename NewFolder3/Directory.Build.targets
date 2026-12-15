@@ -1,3 +1,4 @@
 <Project>
   <Import Project="LocalExtensions/LocalExtensions.targets" Condition="Exists('LocalExtensions/LocalExtensions.targets')" />
+  <Import Project="Modules/EurekaOrthos/EurekaOrthos.targets" Condition="Exists('Modules/EurekaOrthos/EurekaOrthos.targets')" />
 </Project>

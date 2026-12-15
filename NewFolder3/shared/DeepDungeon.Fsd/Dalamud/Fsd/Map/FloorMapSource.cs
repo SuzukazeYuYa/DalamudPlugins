@@ -37,7 +37,14 @@ internal static class FloorMapSource
         FloorMap.Reset();
     }
 
-    internal static Stream OpenBuiltIn(FloorMapKey key) =>
-        typeof(FloorMap).Assembly.GetManifestResourceStream($"Fsd.FloorMaps.{key}.map.gz")
-        ?? throw new InvalidDataException("缺少此版型的內建底圖。");
+    internal static Stream OpenBuiltIn(FloorMapKey key)
+    {
+#if NEWFOLDER3_U_MODULE
+        if (key.Dungeon == 3)
+            return EurekaMapAvailability.Open(key)
+                ?? throw new InvalidDataException($"缺少U宫导航底图 {key}；当前测试底图覆盖1–69层已采集的A/B普通层，缺图时转为半自动。");
+#endif
+        return typeof(FloorMap).Assembly.GetManifestResourceStream($"Fsd.FloorMaps.{key}.map.gz")
+            ?? throw new InvalidDataException("缺少此版型的內建底圖。");
+    }
 }

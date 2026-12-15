@@ -15,7 +15,9 @@ internal sealed class FsdWindow : Window
 
     public FsdWindow(FsdApplication application, YAxisAdjustController yAxis, LocalSpeedController localSpeed,
         AntiKickController antiKick, AntiDisplacementController antiDisplacement, ForcedMovementController forcedMovement)
-        : base("你是壞孩子###NewFolder3")
+        : base(
+            "你是壞孩子###NewFolder3"
+        )
     {
         _application = application ?? throw new ArgumentNullException(nameof(application));
         _yAxis = yAxis ?? throw new ArgumentNullException(nameof(yAxis));
@@ -23,6 +25,9 @@ internal sealed class FsdWindow : Window
         _antiKick = antiKick;
         _antiDisplacement = antiDisplacement;
         _forcedMovement = forcedMovement;
+#if NEWFOLDER3_U_MODULE
+        _application.ExtensionDungeonPanel = dungeon => { if (dungeon == 3) _yAxis.DrawEurekaSettings(_application); };
+#endif
     }
 
     private static void DrawUsageNotes()

@@ -90,8 +90,8 @@ internal static class ModeContinuationTests
                         Assert(success.DeleteOwnedSave == !keep && success.StopAfterAttempt == keep);
                         if (!keep) Assert(success.NextFloor == restart);
                         var failure = FarmingSessionPolicy.Decide(plan, new(group, false, true, false, false));
-                        Assert(!failure.CountCycle && failure.DeleteOwnedSave == !keep && failure.RecoverFailure == !keep);
-                        Assert(keep ? failure.Error.Length > 0 : failure.Error.Length == 0 && failure.NextFloor == restart);
+                        Assert(!failure.CountCycle && failure.DeleteOwnedSave == !keep && failure.RecoverFailure);
+                        Assert(failure.Error.Length == 0 && failure.NextFloor == (keep ? group : restart));
                         Assert(FloorsetPausePolicy.Supports(plan));
                     });
 
@@ -310,6 +310,6 @@ internal static class ModeContinuationTests
         bool ok = (bool)typeof(FsdEngine).GetMethod("TryCreateContinuationPlan", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(e, args)!;
         p = (FarmingPlan?)args[4]; error = (string)args[5]!; return ok;
     }
-    private static void Assert(bool value, string? message = null)
+    private static void Assert(bool value, [CallerArgumentExpression("value")] string? message = null)
     { if (!value) throw new InvalidOperationException("Mode continuation contract failed: " + message); }
 }

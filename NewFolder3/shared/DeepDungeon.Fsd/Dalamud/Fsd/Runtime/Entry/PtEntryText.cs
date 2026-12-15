@@ -4,7 +4,7 @@ using Lumina.Excel;
 namespace DeepDungeon.Fsd.Dalamud.Runtime.Entry;
 
 /// <summary>Client-localized vocabulary, loaded per supported dungeon. No translated fallback.</summary>
-internal sealed class PtEntryText
+internal sealed partial class PtEntryText
 {
     private sealed record EntrySheetSpec(
         uint DungeonId,
@@ -54,6 +54,9 @@ internal sealed class PtEntryText
             },
             FloorKeys: new Dictionary<int, string> { [1] = "ENTER_A1", [21] = "ENTER_A2" },
             FloorBackKey: "ENTER_MENU_BACK"),
+#if NEWFOLDER3_U_MODULE
+        EurekaEntrySpec(),
+#endif
         new(
             DungeonId: 4,
             SheetName: "custom/009/CtsDdd4Entrance_00942",

@@ -28,7 +28,7 @@ internal static class ContinuationFeatureTests
             valid with { InDuty = false }, valid with { ObservationValid = false },
             valid with { Transitioning = true }, valid with { PlayerAlive = false },
             valid with { Character = 0 }, valid with { Job = 0 },
-            valid with { DungeonId = 3, TerritoryDungeonId = 3 },
+            valid with { DungeonId = 5, TerritoryDungeonId = 5 },
             valid with { DungeonId = 0 }, valid with { TerritoryDungeonId = 2 },
             valid with { Floor = 0 }, valid with { Floor = 201 },
             valid with { Floor = 61 }, valid with { Floor = 50 },
@@ -114,7 +114,7 @@ internal static class ContinuationFeatureTests
                 foreach (var save in Enum.GetValues<SaveUse>())
                     Assert(OrdinaryDescentPolicy.IsValidStart(4, mode, save, 71) ==
                         (mode == FarmingMode.DeepProgression && save == SaveUse.Create));
-            Assert(OrdinaryDescentPolicy.HighestStartFloor(3) == 0);
+            Assert(OrdinaryDescentPolicy.HighestStartFloor(3) == (ExtensionDungeonCatalog.Supports(3) ? 21 : 0));
         });
         Check("existing-settings-fingerprint-preserved", () =>
         {
@@ -215,7 +215,7 @@ internal static class ContinuationFeatureTests
         Check("resume-rejects-unsupported-dungeon-before-creating-profile", () =>
         {
             var settings = new FarmingSettings();
-            try { settings.GetCurrentDutyChestPreferences(3); throw new Exception("Unsupported dungeon accepted"); }
+            try { settings.GetCurrentDutyChestPreferences(99); throw new Exception("Unsupported dungeon accepted"); }
             catch (ArgumentOutOfRangeException) { Assert(settings.CurrentDutyChestProfiles == null); }
         });
         var resume = new FarmingPlan(FarmingMode.DeepProgression, SaveUse.Create, 51, 1, false,

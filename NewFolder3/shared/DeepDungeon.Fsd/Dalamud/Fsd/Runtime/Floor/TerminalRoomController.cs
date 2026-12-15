@@ -41,6 +41,7 @@ internal sealed partial class TerminalRoomController
     private long _resultAltarCompletionBefore;
     private ulong _resultExitBefore;
     private bool _resultAltarComplete;
+    private int? _tomestonesBefore;
 
     // Each observed altar uses its own completion evidence; earlier boss events cannot skip it.
     // The explicit diagnostic boundary still retains the room before interaction.
@@ -169,6 +170,54 @@ internal sealed partial class TerminalRoomController
             obj.BaseId == profile.BaseId);
         var exit = Service.GameObjects.FirstOrDefault(obj => obj.ObjectKind == ObjectKind.EventObj &&
             obj.BaseId == ResultAltarPolicy.ExitBaseId && obj.IsTargetable);
+        bool orthos = profile.Evidence == ResultAltarEvidence.OrthosTomestone;
+        int? currentCount = null;
+        if (orthos)
+        {
+            if (DeepDungeonLootTracker.TryGetItemCount(ResultAltarPolicy.OrthosTomestoneItemId, out int count, out _))
+                currentCount = count;
+            // The terminal may disappear on interaction. A count increase after our
+            // own dispatch is independent of despawn, exit visibility and boss clear.
+            if (ResultAltarPolicy.CanConfirmTomestone(context.Duty.DungeonId,context.Duty.Floor,
+                profile.BaseId,_resultAltarInteractedId,_tomestonesBefore,currentCount,
+                context.DutyFailureObserved || context.AttemptAborted || context.StatusIsError))
+            {
+                _resultAltarComplete = true;
+                RecordReplayEvent("orthos-tomestone-received", new { itemId = ResultAltarPolicy.OrthosTomestoneItemId,
+                    before = _tomestonesBefore, after = currentCount, terminal = _resultAltarInteractedId });
+                Service.Log.Info($"[ResultRoom] Orthos Tomestone received: {_tomestonesBefore} -> {currentCount}");
+                FinishResult(stayInDuty: true);
+                return;
+            }
+            // Do not wait inside for an item which the server awards after exit.
+            if (ResultAltarPolicy.CanLeaveOrthos(context.Duty.DungeonId, context.Duty.Floor,
+                _resultAltarInteractedId, altar == null ||
+                    altar.GameObjectId == _resultAltarInteractedId && !altar.IsTargetable,
+                _resultAltarCompletionBefore, context.DutyCompletionSequence, _resultExitBefore,
+                exit?.GameObjectId ?? 0, _tomestonesBefore,
+                context.DutyFailureObserved || context.AttemptAborted || context.StatusIsError))
+            {
+                context.OrthosBagBefore = _tomestonesBefore;
+                context.OrthosDispatchedTerminal = _resultAltarInteractedId;
+                _resultAltarComplete = true;
+                RecordReplayEvent("orthos-tomestone-discovered", new { before = _tomestonesBefore,
+                    terminal = _resultAltarInteractedId, exit = exit!.GameObjectId });
+                FinishResult(stayInDuty: true);
+                context.StatusLine = Status = "已发现正统神典石，前往退出点，出本后核对入包。";
+                return;
+            }
+            if ((now - _resultStarted).TotalSeconds > 210 || _resultInteractedAt != default &&
+                (now - _resultInteractedAt).TotalSeconds > 30)
+            {
+                StopResultReview("100层未确认奖励交互和退出点，保留现场。",now);
+                return;
+            }
+            if (currentCount == null || _resultAltarInteractedId != 0 && (context.DutyCompletionSequence > _resultAltarCompletionBefore || altar is not { IsTargetable: true }))
+            {
+                context.StatusLine = Status = "100层等待背包读取、领奖完成事件和退出点。";
+                return;
+            }
+        }
         if (altar != null && ResultAltarPolicy.CanConfirm(profile, _resultAltarInteractedId, altar.GameObjectId,
             altar.IsTargetable, _resultAltarCompletionBefore, context.DutyCompletionSequence,
             _resultExitBefore, exit?.GameObjectId ?? 0, context.DutyFailureObserved))
@@ -186,14 +235,14 @@ internal sealed partial class TerminalRoomController
             Service.Log.Info($"[ResultRoom] Dungeon {context.Duty.DungeonId} altar {altar.BaseId} confirmed by {profile.Evidence}; stayInDuty={stayInDuty}.");
             return;
         }
-        if ((now - _resultStarted).TotalSeconds > 60)
+        if (!orthos && (now - _resultStarted).TotalSeconds > 60)
         {
             StopResultReview("100層祭壇導航／完成確認逾時；已保留現場。", now);
             return;
         }
         if (altar == null || !altar.IsTargetable)
         {
-            Status = "100層：等待祭壇物件／完成事件";
+            Status = orthos ? "100层等待正统神典石或背包更新。" : "100層：等待祭壇物件／完成事件";
             return;
         }
         if (_resultAltarInteractedId != 0 && altar.GameObjectId != _resultAltarInteractedId)
@@ -204,8 +253,8 @@ internal sealed partial class TerminalRoomController
         if (Service.Condition[ConditionFlag.OccupiedInEvent] ||
             Service.Condition[ConditionFlag.OccupiedInQuestEvent] ||
             Service.Condition[ConditionFlag.OccupiedInCutSceneEvent]) return;
-        var navigation = _navHelper.Navigate(ResolvePassageWalkingPosition(altar.Position), player.Position, 2.5f);
-        context.StatusLine = Status = "100層：前往小型祭壇";
+        var navigation = _navHelper.Navigate(ResolvePassageWalkingPosition(altar.Position), player.Position, orthos ? 1.2f : 2.5f);
+        context.StatusLine = Status = orthos ? "100层前往领取正统神典石。" : "100層：前往小型祭壇";
         if (navigation is NavigationState.Failed or NavigationState.StuckGiveUp)
         {
             StopResultReview("100層祭壇導航失敗；已保留現場。", now);
@@ -220,6 +269,11 @@ internal sealed partial class TerminalRoomController
         {
             if (_resultAltarInteractedId == 0)
             {
+                if (orthos)
+                {
+                    _tomestonesBefore = currentCount;
+                    _resultInteractedAt = now;
+                }
                 _resultAltarInteractedId = altar.GameObjectId;
                 _resultAltarCompletionBefore = completionBefore;
                 _resultExitBefore = exitBefore;

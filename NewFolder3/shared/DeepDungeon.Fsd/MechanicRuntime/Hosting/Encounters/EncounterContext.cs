@@ -65,6 +65,7 @@ internal abstract class EncounterModule(WPos center, ArenaBounds bounds)
     protected virtual void Observe(EncounterContext context, MechanicFeedEvent signal, DateTime time) { }
 
     protected virtual void FrameEnded(EncounterContext context) { }
+    protected virtual TimeSpan PostDeathCastGrace(EncounterContext context, MechanicActorSnapshot actor, uint action) => default;
 
     internal void Apply(EncounterContext context)
     {
@@ -91,7 +92,8 @@ internal abstract class EncounterModule(WPos center, ArenaBounds bounds)
         // missing start. The packet timestamp wins for the ordinary path.
         foreach (var actor in context.Frame.Actors)
         {
-            if (actor.Cast is not { IsSpell: true } spell || actor.IsAlly || actor.IsDead) continue;
+            if (actor.Cast is not { IsSpell: true } spell) continue;
+            if ((actor.IsAlly || actor.IsDead) && PostDeathCastGrace(context, actor, spell.ActionId) == default) continue;
             if (!_casts.TryGetValue(actor.EntityId, out var current) || current.Action != spell.ActionId && current.ObservedCasting)
             {
                 if (current != null) RetireCast(context, current);
@@ -110,6 +112,11 @@ internal abstract class EncounterModule(WPos center, ArenaBounds bounds)
         {
             var caster = context.Actor(pair.Key);
             var cast = pair.Value;
+            if (caster is { IsDead: true } && PostDeathCastGrace(context, caster, cast.Action) is var grace && grace > TimeSpan.Zero)
+            {
+                if (context.Frame.Now >= cast.Finish + grace) EndCast(cast.Caster, cast.Action);
+                continue;
+            }
             // Keep only the handoff between the nominal cast end and the
             // existing completion deadline when CastInfo disappears first.
             if (caster is { IsDead: false, Cast: null } && cast.TerrainForecast is { } terrain &&
@@ -259,9 +266,17 @@ public sealed class EncounterContext
                 }
         }
         if (_module != null && Player is { IsDead: false }) _module.Apply(this);
-        if (_module == null && Player != null && DeepDungeonFloorEncounter.Supports(frame.ContentFinderConditionId))
+        if (Player != null && DeepDungeonFloorEncounter.Supports(frame.ContentFinderConditionId) && (_module == null
+#if NEWFOLDER3_U_MODULE
+            || EurekaEncounterCatalog.SupportsFloor(frame.ContentFinderConditionId)
+#endif
+            ))
             (_ordinary ??= new()).Apply(this);
     }
+
+#if NEWFOLDER3_U_MODULE
+    internal bool HasEurekaBossModule => _module is EurekaEncounter;
+#endif
 
     public ExecutionRestrictions Restrictions(EncounterHintState? hints)
     {
@@ -291,6 +306,11 @@ public sealed class EncounterContext
         if (Player == null || _module == null) return null;
         if (!Active) return _module.Snapshot(this, []);
         var snapshot = _module.Capture(this);
+#if NEWFOLDER3_U_MODULE
+        if (_ordinary?.CaptureEurekaGaze(this) is { LockedFacing: not null } gaze && snapshot.Hints is { } hints)
+            snapshot = snapshot with { Hints = hints with { LockedFacing = gaze.LockedFacing, FacingExpire = gaze.FacingExpire,
+                ForbiddenDirections = [..hints.ForbiddenDirections, ..gaze.ForbiddenDirections] } };
+#endif
         var motion = Displacements.Capture(snapshot, Frame.PendingDisplacements);
         return snapshot with { Knockbacks = motion.Forecasts, Displacement = motion.Current };
     }

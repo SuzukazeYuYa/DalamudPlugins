@@ -54,6 +54,13 @@ public readonly record struct EncounterChaser(ulong TargetId, WPos TargetPositio
     WPos PreviousPosition, float Radius, float NextStepDistance, float StepDistance,
     int Remaining, DateTime NextActivation, double Interval);
 
+#if NEWFOLDER3_U_MODULE
+public sealed record EurekaTwisterWindow(DateTime StartsAt, DateTime EndsAt, DateTime Deadline, WPos[] NewTwisters)
+{
+    public uint ActionId { get; init; } = 31468;
+}
+#endif
+
 public sealed record EncounterPlanningSnapshot(ushort Territory, ulong EncounterId,
     uint BossOID, DateTime CapturedAt, Vector3 BossPosition, float BossRadius,
     bool BossTargetable, bool BossDead, WPos ArenaCenter, ArenaBounds Arena,
@@ -68,6 +75,12 @@ public sealed record EncounterPlanningSnapshot(ushort Territory, ulong Encounter
     /// <summary>Frame-scoped navigation hints.
     /// Chasers retain diagnostic provenance; ChasingHazards are the adapted rules.</summary>
     public EncounterHintState? Hints { get; init; }
+#if NEWFOLDER3_U_MODULE
+    public EurekaFerocityWindow? EurekaFerocity { get; init; }
+    public uint EurekaFerocityResult { get; init; }
+    public EurekaTwisterWindow? EurekaTwister { get; init; }
+    public DateTime EurekaFitterFinish { get; init; }
+#endif
     public PositionGoal? PositionGoal { get; init; }
     // Displacement duration and application timing come from the action motion profile.
     public KnockbackPrediction[] Knockbacks { get; init; } = [];

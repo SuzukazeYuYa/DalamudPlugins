@@ -6,6 +6,12 @@ using DeepDungeon.Fsd.Core;
 using MasterPlayer.MechanicRuntime;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.SubKinds;
+#if NEWFOLDER3_U_MODULE
+using DeepDungeon.Fsd.Core.EurekaOrthos;
+#endif
+using DeepDungeon.Fsd.Dalamud.Movement;
+using FFXIVClientStructs.FFXIV.Client.Game;
+using FFXIVClientStructs.FFXIV.Client.Game.InstanceContent;
 using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Plugin.Services;
 using DeepDungeon.Fsd.Dalamud.Coord;
@@ -15,7 +21,6 @@ using DeepDungeon.Fsd.Dalamud.Runtime.Helpers;
 using DeepDungeon.Fsd.Dalamud.Runtime.Navigation;
 using DeepDungeon.Fsd.Dalamud.Runtime.Search;
 using DeepDungeon.Fsd.Dalamud.Map;
-using FFXIVClientStructs.FFXIV.Client.Game.InstanceContent;
 using FFXIVClientStructs.FFXIV.Client.Game.Event;
 
 namespace DeepDungeon.Fsd.Dalamud.Runtime.Floor;
@@ -131,6 +136,11 @@ internal sealed partial class FloorExplorationController : IDisposable
             return;
 
         IsDisposed = true;
+#if NEWFOLDER3_U_MODULE
+        _chaseHelper.EurekaScore = null;
+        CancelEurekaDread("floor-disposed");
+        DeepDungeon.Fsd.Core.EurekaOrthos.EurekaRuntime.Release(Generation);
+#endif
         NormalGraph = null;
         NativeIntuitionActive = null;
         LastObservedRoomIndex = -1;
@@ -262,12 +272,22 @@ bool primaryOwnsOperation = true)
 
     private unsafe EnemyChaseTarget? SelectClearingTarget(Vector3 position, bool allowNew)
     {
+#if NEWFOLDER3_U_MODULE
+        allowNew = EurekaAllowNewTargets(allowNew);
+        if (DungeonId == 3) _chaseHelper.EurekaScore ??= ScoreEurekaMob;
+#endif
         var blockedAggroId = _coordRecoveryController?.BlockedAggroId ?? 0;
         float range = _ctx.CombatAssist.GetEngageRange();
+        Func<IBattleChara, bool>? canEngage = blockedAggroId != 0
+            ? actor => actor.GameObjectId != blockedAggroId : null;
+#if NEWFOLDER3_U_MODULE
+        canEngage = EurekaPrioritizeThreats(position, range, canEngage);
+        bool secondaryPullFloor = EurekaThreatPolicy.IsSecondaryPullFloor(DungeonId, Service.ClientState.TerritoryType, Floor);
+        // Each clearing update must try normal candidates before renewing a secondary target.
+        if (DungeonId == 3) _ctx.EurekaSecondaryPullTargetId = 0;
+#endif
         var target = _chaseHelper.GetClearingTarget(_ctx, _scopeDd, NormalGraph, LastObservedRoomIndex,
-            position, out var reason, allowNew, blockedAggroId != 0
-                ? actor => actor.GameObjectId != blockedAggroId
-                : null);
+            position, out var reason, allowNew, canEngage);
         if (target == null && allowNew && reason is EnemyChaseAcquisitionFailure.TargetRoomUnavailable
             or EnemyChaseAcquisitionFailure.PlayerRoomUnavailable)
         {
@@ -280,6 +300,49 @@ bool primaryOwnsOperation = true)
                 reason = EnemyChaseAcquisitionFailure.AttackableWithoutRoomIndex;
             }
         }
+#if NEWFOLDER3_U_MODULE
+        _ctx.EurekaRoomPriorityId = 0;
+        if (allowNew && !_ctx.Duty.PassageOpen && EurekaIdleCastPolicy.SupportsFloor(DungeonId, Service.ClientState.TerritoryType, Floor) &&
+            !Service.Condition[global::Dalamud.Game.ClientState.Conditions.ConditionFlag.InCombat] &&
+            (target == null || !EnemyChaseHelper.IsAggroedToPlayer(target.Value.GameObjectId)))
+        {
+            // A same-room Sasquatch, Zaghnal or Engineer owns the approach even before entering attack range.
+            if (_scopeDd != null && NormalGraph?.GetCompleteCenters(_scopeDd) is { } centers)
+            {
+                int room = RoomGraph.GetLocalPlayerRoomIndex(_scopeDd);
+                if (room >= 0 && room == RoomGraph.GetRoomIndexForPosition(centers, position))
+                {
+                    var roomPriority = _chaseHelper.GetFallbackClearingTarget(_scopeDd, NormalGraph, room, position, actor =>
+                        EurekaIdleCastPolicy.MatchesMonster(Service.ClientState.TerritoryType, actor.BaseId, actor.NameId) &&
+                        EurekaThreatPolicy.IsRoomPriority(DungeonId, Service.ClientState.TerritoryType,
+                            Floor, actor.NameId, room, RoomGraph.GetRoomIndexForPosition(centers, actor.Position)) &&
+                        actor.CurrentHp > 0 && canEngage?.Invoke(actor) != false &&
+                        !_ctx.IsCombatTargetSuppressed(actor.GameObjectId) && _ctx.IsNewCombatTargetAllowed(actor));
+                    if (roomPriority is { } chosen)
+                    {
+                        target = chosen;
+                        _ctx.EurekaRoomPriorityId = chosen.GameObjectId;
+                        reason = EnemyChaseAcquisitionFailure.None;
+                    }
+                }
+            }
+        }
+        preparingPullSteel = false;
+        if (secondaryPullFloor && EurekaThreatPolicy.CanUseSecondaryPull(allowNew, _ctx.Duty.PassageOpen, target != null))
+        {
+            target = SelectEurekaSecondaryPull(position, range, canEngage);
+            if (target != null) reason = EnemyChaseAcquisitionFailure.None;
+        }
+        if (DungeonId == 3 && eurekaWait.Update(Environment.TickCount64,
+            allowNew && EurekaThreatPolicy.CanWaitForPull(DungeonId, Service.ClientState.TerritoryType, Floor),
+            Service.Condition[global::Dalamud.Game.ClientState.Conditions.ConditionFlag.InCombat],
+            _ctx.Duty.PassageOpen, target != null || preparingPullSteel))
+        {
+            target = ResolveEurekaTargetWait(position, range, canEngage, reason);
+            if (target != null) reason = EnemyChaseAcquisitionFailure.None;
+        }
+        if (!preparingPullSteel && _ctx.EurekaSecondaryPullTargetId == 0) pullSteel.Reset();
+#endif
         _ctx.ClearingTargetId = target?.GameObjectId;
         if (reason != _lastChaseAcquisitionFailure)
         {
@@ -339,6 +402,9 @@ bool primaryOwnsOperation = true)
             _navigation!.Cancel();
             return NavOutcome.Pending;
         }
+#if NEWFOLDER3_U_MODULE
+        if (DungeonId == 3 && TryAdvanceDuringExplosion(target,player.Position)) return NavOutcome.Pending;
+#endif
         _coordRecoveryController ??= new(_ctx, _chaseHelper, RunTelemetry,
             _combatActionEvidence ??= new(_ctx.Encounters as EncounterMechanicHost),
             status => _status = status, RecordReplayEvent);
@@ -463,7 +529,9 @@ bool primaryOwnsOperation = true)
         {
             EnsureCoordScope(dd);
             SyncLiveRunOptions(dd);
-            if (ShouldRunGeneralTick())
+            bool generalItemsAllowed = true;
+            RestrictOptionalGeneralItems(ref generalItemsAllowed);
+            if (generalItemsAllowed && ShouldRunGeneralTick())
                 TryUseGeneralAutoPomander(dd);
             // One activity sample per decision tick — the same booleans
             // feed the driver rebuild, the pipeline tick and channel
@@ -488,6 +556,8 @@ bool primaryOwnsOperation = true)
             }
         }
     }
+
+    partial void RestrictOptionalGeneralItems(ref bool allowed);
 
     internal unsafe void UpdateFloorActive(InstanceContentDeepDungeon* dd)
     {
@@ -542,6 +612,10 @@ bool primaryOwnsOperation = true)
                 evidence,
                 boundary,
                 passageActorPos);
+#if NEWFOLDER3_U_MODULE
+            if (DungeonId == 3) UpdateEurekaPace(coordPlayer);
+            TryUseEurekaLootSprint(coordPlayer);
+#endif
             if (takeoverChanged)
             {
                 RecordReplayEvent("coord-takeover", new
@@ -591,6 +665,36 @@ bool primaryOwnsOperation = true)
             }
         }
     }
+
+
+#if NEWFOLDER3_U_MODULE
+    private readonly EurekaLootSprintPolicy eurekaSprint = new();
+
+    private unsafe void TryUseEurekaLootSprint(IBattleChara player)
+    {
+        long now = Environment.TickCount64;
+        if (DungeonId != 3 || _scopeDd == null || _scopeDd->Floor != Floor || player.IsDead ||
+            !_ctx.Duty.PassageOpen || _ctx.Duty.IsTransitioning || _ctx.Duty.IsBossFloor ||
+            !EurekaRuntime.TryRead(3, Service.ClientState.TerritoryType, Floor, now, out var decision) ||
+            decision.Phase != EurekaPhase.Explore || !decision.OwnsFlow ||
+            !eurekaSprint.MayAttempt(now, Generation, _normalActivity.PassageOpen,
+                _navigation is { InputEnabled: true, NeedsSafetyPlan: false },
+                _normalActivity.InCombat || Service.Condition[ConditionFlag.InCombat], UserMovementInput.IsActive,
+                player.IsCasting || Service.Condition[ConditionFlag.Casting],
+                player.StatusList.Any(s => s.StatusId == 50),
+                _scopeDd->DeepDungeonBanId == 6 || player.StatusList.Any(s => s.StatusId == 1092))) return;
+        var manager = ActionManager.Instance();
+        if (manager == null || manager->AnimationLock > .05f || manager->ActionQueued ||
+            MechanicExecutionState.ActionsBlocked) return;
+        uint action = Service.DataManager.GetExcelSheet<Lumina.Excel.Sheets.GeneralAction>()?
+            .GetRowOrDefault(4)?.Action.RowId ?? 0;
+        bool used = action != 0 && DeepDungeon.Fsd.Dalamud.Actions.FsdActionExecutor.TryUseAction(
+            ActionType.Action, action, 0xE0000000UL, requireReady: true);
+        eurekaSprint.Record(Generation, now, used);
+        RecordReplayEvent("eureka-loot-sprint", new { floor = Floor, attempted = true, used,
+            reason = used ? "dispatched" : "not-ready-or-client-rejected", objective = _siteDriver?.Head?.Kind.ToString() });
+    }
+#endif
 
     /// <summary>Cancel the coord movement surface — the real surface, not
     /// only the legacy nav helper. Claims resolve fresh next tick.</summary>
@@ -983,7 +1087,7 @@ bool primaryOwnsOperation = true)
         var efw = EventFramework.Instance();
         var dd = efw != null ? efw->GetInstanceContentDeepDungeon() : null;
         var entry = RecentChest(FloorChestKind.Silver);
-        if (dd == null || dd->DeepDungeonId is not (2 or 4) ||
+        if (dd == null || dd->DeepDungeonId is not (2 or 3 or 4) ||
             IsDisposed || this.Floor != dd->Floor ||
             entry == null || entry.EntityId == 0 ||
             entry.Kind != FloorChestKind.Silver ||
@@ -1005,6 +1109,8 @@ bool primaryOwnsOperation = true)
         if (entry.PendingGoldOvercapSlotIndex is { } slot)
             return CanUseGoldOvercapRelief(slot, _scopeDd);
         if (!entry.PendingSilverOvercapStoneRowId.HasValue) return false;
+        if (_scopeDd->DeepDungeonId == 3)
+            return ResolveUOrthosSilverChestOvercap(entry, _scopeDd, atChest: false) != Coord.ChestOvercapProgress.PolicySkipped;
         return _scopeDd->DeepDungeonId == 4
             ? ResolvePtSilverChestOvercap(entry, _scopeDd, atChest: false) != ChestOvercapProgress.PolicySkipped
             : SelectSilverOvercapStone(_scopeDd) != 0;
@@ -1043,6 +1149,8 @@ bool primaryOwnsOperation = true)
         }
         else
         {
+            if (dd->DeepDungeonId == 3)
+                return ResolveUOrthosSilverChestOvercap(entry, dd, atChest: true);
             if (SiteSearchBoundary.ReadStoneCount(dd) < 3)
             {
                 entry.PendingSilverOvercapStoneRowId = null;
@@ -1057,6 +1165,40 @@ bool primaryOwnsOperation = true)
                 _magiciteAwaitingRelease = true;
         }
 
+        return Coord.ChestOvercapProgress.Waiting;
+    }
+
+    private unsafe Coord.ChestOvercapProgress ResolveUOrthosSilverChestOvercap(ChestEntry entry,
+        InstanceContentDeepDungeon* dd, bool atChest)
+    {
+        var attempts = _ctx?.Knowledge.Floor?.ChestLedger.UOrthosSilverOvercap;
+        if (attempts == null) return Coord.ChestOvercapProgress.Waiting;
+        int stock = Coord.SiteSearchBoundary.ReadStoneCount(dd);
+        bool itemPending = ItemUse.Pending != null;
+        byte stone = stock >= 3 && !itemPending ? SelectSilverOvercapStone(dd) : (byte)0;
+        var result = attempts.Evaluate(entry.EntityId, Environment.TickCount64, stock, itemPending,
+            eligibleMagicite: stone != 0, atChest);
+        switch (result)
+        {
+            case DeepDungeon.Fsd.Core.UOrthosSilverChestRelief.Ready:
+                entry.PendingSilverOvercapStoneRowId = null;
+                return Coord.ChestOvercapProgress.Ready;
+            case DeepDungeon.Fsd.Core.UOrthosSilverChestRelief.Skip:
+                if (attempts.Abandon(entry.EntityId))
+                    RecordReplayEvent("uorthos-silver-chest-overcap-skipped", new
+                    { floor = Floor, entityId = entry.EntityId, stock, reason = stone == 0 && !itemPending ? "no-usable-magicite-or-timeout" : "relief-timeout" });
+                return Coord.ChestOvercapProgress.PolicySkipped;
+            case DeepDungeon.Fsd.Core.UOrthosSilverChestRelief.Use when atChest && !ItemUse.DispatchedThisUpdate && CanAttemptPomanderUse():
+                if (!TryDispatchFloorStone(stone, dd, "silver overcap relief (U Orthos magicite)",
+                        FloorItemUsePurpose.SilverChestOvercap))
+                {
+                    if (attempts.Abandon(entry.EntityId))
+                        RecordReplayEvent("uorthos-silver-chest-overcap-skipped", new
+                        { floor = Floor, entityId = entry.EntityId, stock, reason = "magicite-request-rejected" });
+                    return Coord.ChestOvercapProgress.PolicySkipped;
+                }
+                break;
+        }
         return Coord.ChestOvercapProgress.Waiting;
     }
 
@@ -1573,3 +1715,4 @@ bool primaryOwnsOperation = true)
     private int _navBitmapFloor = -1;
 
 }
+

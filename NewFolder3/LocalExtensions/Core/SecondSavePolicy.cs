@@ -7,6 +7,15 @@ public static class SecondSavePolicy
     public static int Target(FarmingPlan plan) => plan.EndFloor ??
         (plan.Mode == FarmingMode.DeepProgression ? plan.MaxFloor : plan.StartFloor + 9);
 
+    public static int CreationFloor(FarmingPlan plan)
+    {
+        if (!plan.ManagedContinuation || plan.Mode != FarmingMode.DeepProgression) return plan.StartFloor;
+        int target = Target(plan);
+        return FreeExplorationPolicy.NewSaveStarts(plan.DungeonId).Contains(plan.SecondSaveStart) &&
+            plan.SecondSaveStart + 9 <= target ? plan.SecondSaveStart :
+            TaskContinuationPolicy.HighestStartAtOrBelow(plan.DungeonId, target);
+    }
+
     public static SecondSaveAction Decide(FarmingPlan plan, SaveSlotSnapshot slot, out int start)
     {
         start = 0;
@@ -16,13 +25,7 @@ public static class SecondSavePolicy
         {
             if (!slot.Enterable || slot.StartFloor != 0 || slot.FailedRun || slot.CompletedRun)
                 return SecondSaveAction.Stop;
-            start = plan.StartFloor;
-            if (plan.ManagedContinuation && plan.Mode == FarmingMode.DeepProgression)
-            {
-                start = FreeExplorationPolicy.NewSaveStarts(plan.DungeonId).Contains(plan.SecondSaveStart) &&
-                    plan.SecondSaveStart + 9 <= target ? plan.SecondSaveStart :
-                    TaskContinuationPolicy.HighestStartAtOrBelow(plan.DungeonId, target);
-            }
+            start = CreationFloor(plan);
             return SecondSaveAction.Create;
         }
         if (slot.RowFingerprint is not { Length: 64 } || string.IsNullOrWhiteSpace(slot.Identity) ||
@@ -32,7 +35,8 @@ public static class SecondSavePolicy
         if (slot.CompletedRun || slot.StartFloor > target) return SecondSaveAction.Complete;
         if (slot.FailedRun && !slot.Enterable)
         {
-            start = TaskContinuationPolicy.HighestStartAtOrBelow(plan.DungeonId, target);
+            start = plan.DungeonId == 3 && plan.FreeExploration ? CreationFloor(plan) :
+                TaskContinuationPolicy.HighestStartAtOrBelow(plan.DungeonId, target);
             return start > 0 ? SecondSaveAction.Rebuild : SecondSaveAction.Stop;
         }
         if (!slot.Enterable || slot.FailedRun || slot.StartFloor % 10 != 1) return SecondSaveAction.Stop;

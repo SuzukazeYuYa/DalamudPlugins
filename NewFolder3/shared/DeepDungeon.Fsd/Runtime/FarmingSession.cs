@@ -23,6 +23,7 @@ internal sealed partial class FarmingSession(FarmingPlan plan, int ownedSlot = -
             throw new InvalidOperationException("無法確認第一個存檔。");
         SecondSave = true;
         PendingSecondSlot = 1 - first;
+        RequiredEmptySlot = null;
         OwnedSlot = -1;
         Source = new(maxFloor: Plan.MaxFloor);
     }
@@ -86,12 +87,15 @@ internal sealed partial class FarmingSession(FarmingPlan plan, int ownedSlot = -
 
     public bool BindCreatedSave(int slot)
     {
+        if (slot is < 0 or > 1 || RequiredEmptySlot is { } expected && slot != expected) return false;
         OwnedSlot = slot;
-        return slot >= 0;
+        RequiredEmptySlot = null;
+        return true;
     }
 
     public void ConfirmOwnedSaveDeleted()
     {
+        if (TaskContinuationPolicy.RetryRetainedSave(Plan)) RequiredEmptySlot = OwnedSlot;
         OwnedSlot = -1;
         Source = new PreparedSaveBinding(maxFloor: Plan.MaxFloor);
     }
