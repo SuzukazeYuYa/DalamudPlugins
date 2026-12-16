@@ -7,6 +7,8 @@ namespace DeepDungeon.Fsd.Dalamud.Coord;
 /// <summary>
 /// Exit the floor through the passage: approach the projected walking point,
 /// hold at the selected beacon until transfer or eight seconds of contact.
+/// Party runs (more than one member) never spend that budget — the transfer
+/// needs every member standing on the passage, so the hold simply continues.
 /// One NavigateOp instance retargets per stage — the child claim is always
 /// the claim the pipeline sees, never overwritten with a different goal.
 /// Completion is a floor change / outer floor teardown, never nav arrival.
@@ -28,6 +30,9 @@ internal sealed class ExitPassageOp : FloorOperation
     private const int OpPriority = 10;
     private const int MaxNavAttempts = 8;
     private static readonly NavigationRange TriggerRange = new(1.5f);
+
+    /// <summary>多人組隊時出口要等所有隊友站進來才會轉層，這段等待不設上限。</summary>
+    private static bool WaitingForParty => Service.PartyList is { Length: > 1 };
 
     internal override string Describe() =>
         $"room={_passageRoom} ph={_stage} nav={_nav.Attempts}/{_nav.MaxAttempts} dest={_nav.Destination} wait={_transitionWaitSeconds:0.0} unobserved={_unobservedSeconds:0.0}";
@@ -130,7 +135,9 @@ internal sealed class ExitPassageOp : FloorOperation
                 // combat and a competing movement owner cannot falsify a beacon.
                 if (!facts.InCombat && !facts.PlayerDead)
                     _transitionWaitSeconds += authority.HeldDt;
-                if (_transitionWaitSeconds >= 8f)
+                // 單人時八秒未轉層視為踩空，換出口重試；多人時隊友可能還在路上，
+                // 一律原地等待，直到轉層（facts.Floor 改變）或燈籠消失。
+                if (!WaitingForParty && _transitionWaitSeconds >= 8f)
                 {
                     Failure = FailureKind.PassageNoTransfer;
                     return OpStatus.Failed;
