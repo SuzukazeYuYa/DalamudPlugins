@@ -18,19 +18,17 @@ internal sealed unsafe partial class YAxisAdjustController : IDisposable
     private readonly IPartyList _party;
     private readonly IPluginLog _log;
     private Hook<ZoneClient.Delegates.SendPacket>? _hook;
-    private long _lastPolicyRevision = -1;
     private bool _unavailable;
     private bool _disposed;
     private DateTime _lastPacketErrorAtUtc;
     private float _overlayOffset = float.NaN;
     private string _overlayLabel = string.Empty;
 
+    // 自動高度只在運行期生效，永不回寫手動偏移設定；NaN 代表交回手動值。
+    private float automaticOffset = float.NaN;
+
     private float EffectiveOffset =>
-#if NEWFOLDER3_U_MODULE
-        EffectiveEurekaOffset;
-#else
-        _configuration.MovementYSubtract;
-#endif
+        float.IsFinite(automaticOffset) ? automaticOffset : _configuration.MovementYSubtract;
 
     internal float ActualYOffset
     {
@@ -52,23 +50,34 @@ internal sealed unsafe partial class YAxisAdjustController : IDisposable
     public void Update(in DeepDungeonStateSnapshot state)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (state.IsValid && !state.IsTransitioning && state.Revision != _lastPolicyRevision)
-        {
-            _lastPolicyRevision = state.Revision;
-            if (
-#if NEWFOLDER3_U_MODULE
-                !eurekaOwnsHeight &&
-#endif
-                _configuration.AutoYAxisAdjustment &&
-                DeepDungeonFloorClassifier.AutomaticYOffset(state) is float offset)
-            {
-                if (offset != 0f && _configuration.MovementYDisableInParty && _party.Length > 1)
-                    offset = 0f;
-                if (_configuration.MovementYSubtract != offset)
-                    SetOffset(offset);
-            }
-        }
+        UpdateAutomaticOffset(state);
         UpdateHookState();
+    }
+
+    private void UpdateAutomaticOffset(in DeepDungeonStateSnapshot state)
+    {
+#if NEWFOLDER3_U_MODULE
+        if (ResolveEurekaHeightOffset() is float moduleOffset)
+        {
+            automaticOffset = moduleOffset;
+            return;
+        }
+        // U 宮由模組判定或交給手動值，不套用普通層的自動偏移。
+        if (eurekaOwnsHeight)
+        {
+            automaticOffset = float.NaN;
+            return;
+        }
+#endif
+        if (_configuration.AutoYAxisAdjustment &&
+            DeepDungeonFloorClassifier.AutomaticYOffset(state) is float offset)
+        {
+            if (offset != 0f && _configuration.MovementYDisableInParty && _party.Length > 1)
+                offset = 0f;
+            automaticOffset = offset;
+            return;
+        }
+        automaticOffset = float.NaN;
     }
 
     private void UpdateHookState()
@@ -174,11 +183,13 @@ internal sealed unsafe partial class YAxisAdjustController : IDisposable
         if (ImGui.Button("設定為+11")) SetOffset(11f);
         ImGui.Spacing();
 
+        if (float.IsFinite(automaticOffset))
+            ImGui.TextDisabled($"目前生效：{automaticOffset:+0.0;-0.0}m（自動）");
+
         bool automatic = _configuration.AutoYAxisAdjustment;
         if (ImGui.Checkbox("於深宮自動設定偏移", ref automatic))
         {
             _configuration.AutoYAxisAdjustment = automatic;
-            _lastPolicyRevision = -1;
             _configuration.Save(_configuration.Fsd);
         }
         ImGui.BeginDisabled(!automatic);
@@ -186,7 +197,6 @@ internal sealed unsafe partial class YAxisAdjustController : IDisposable
         if (ImGui.Checkbox("在隊伍內不自動偏移", ref disableInParty))
         {
             _configuration.MovementYDisableInParty = disableInParty;
-            _lastPolicyRevision = -1;
             _configuration.Save(_configuration.Fsd);
         }
         ImGui.EndDisabled();

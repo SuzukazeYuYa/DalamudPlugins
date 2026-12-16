@@ -11,56 +11,47 @@ namespace NewFolder3;
 internal sealed unsafe partial class YAxisAdjustController
 {
     private bool eurekaOwnsHeight;
-    // Packet callbacks must observe one complete height decision, never a mix
-    // of the previous floor's offset and the new floor's identity/timestamp.
-    private EurekaFrame? eurekaHeightFrame;
+    // 模組接管高度時只登記運行期偏移，不回寫手動設定，離開 U 宮後手動值立即恢復。
+    private bool eurekaHeightOwned;
+    private float eurekaHeightOffset;
+    private long eurekaHeightAt = long.MinValue;
     private string? eurekaExportNotice;
     internal Func<bool> EurekaRunActive { private get; set; } = static () => false;
-
-    internal float EffectiveEurekaOffset
-    {
-        get
-        {
-            if (_disposed) return 0;
-            var framework = EventFramework.Instance();
-            var dd = framework == null ? null : framework->GetInstanceContentDeepDungeon();
-            bool liveU = dd != null && dd->DeepDungeonId == 3;
-            if (!liveU) return eurekaOwnsHeight ? 0 : _configuration.MovementYSubtract;
-            // The original checkbox is the only automatic-height switch. When
-            // disabled, the original slider/buttons remain usable in U too.
-            if (!_configuration.AutoYAxisAdjustment) return _configuration.MovementYSubtract;
-            if (!eurekaOwnsHeight || !EurekaRuntime.Enabled || !EurekaRunActive() || _objects.LocalPlayer is not { IsDead: false } ||
-                _configuration.MovementYDisableInParty && _party.Length > 1) return 0;
-            var conditions = DService.Instance().Condition;
-            if (conditions[ConditionFlag.BetweenAreas] || conditions[ConditionFlag.BetweenAreas51] ||
-                conditions[ConditionFlag.WatchingCutscene] || conditions[ConditionFlag.OccupiedInCutSceneEvent]) return 0;
-            var frame = Volatile.Read(ref eurekaHeightFrame);
-            long now = Environment.TickCount64;
-            return frame is { Decision.OwnsFlow: true } && dd != null && EurekaFloorPolicy.Matches(dd->DeepDungeonId,
-                DService.Instance().ClientState.TerritoryType, dd->Floor) &&
-                frame.Territory == DService.Instance().ClientState.TerritoryType &&
-                frame.Floor == dd->Floor && now >= frame.At && now - frame.At <= 1000
-                ? frame.Decision.Offset : 0;
-        }
-    }
 
     internal void UpdateEurekaHeight(FsdApplication application)
     {
         var state = application.CurrentDeepDungeonState;
-        bool previousOwner = eurekaOwnsHeight;
         eurekaOwnsHeight = state.DungeonId == 3 && state.IsInDeepDungeonTerritory;
-        if (previousOwner != eurekaOwnsHeight) _lastPolicyRevision = -1;
         var decision = application.ResolveEurekaHeight(_configuration.AutoYAxisAdjustment);
         bool active = eurekaOwnsHeight && _configuration.AutoYAxisAdjustment &&
-            state.IsValid && state.IsInDuty && !state.IsTransitioning && decision.OwnsFlow &&
-            !(_configuration.MovementYDisableInParty && _party.Length > 1);
-        Volatile.Write(ref eurekaHeightFrame, active ? new EurekaFrame(
-            DService.Instance().ClientState.TerritoryType, state.Floor, 0, decision, Environment.TickCount64) : null);
-        if (!_configuration.AutoYAxisAdjustment || !eurekaOwnsHeight && !previousOwner) return;
-        float offset = active ? decision.Offset : 0;
-        // Use the original setting, packet hook and head label. Update only on
-        // a real value change, exactly as the original automatic control does.
-        if (_configuration.MovementYSubtract != offset) SetOffset(offset);
+            state is { IsValid: true, IsInDuty: true, IsTransitioning: false } &&
+            decision.OwnsFlow && EurekaHeightLive(state);
+        eurekaHeightOwned = active;
+        eurekaHeightOffset = active ? decision.Offset : 0f;
+        eurekaHeightAt = active ? Environment.TickCount64 : long.MinValue;
+    }
+
+    // NaN 代表模組此刻沒有接管高度，呼叫端改用手動偏移。
+    internal float ResolveEurekaHeightOffset()
+    {
+        if (!eurekaHeightOwned) return float.NaN;
+        if (Environment.TickCount64 - eurekaHeightAt > 1000) return float.NaN;
+        return eurekaHeightOffset;
+    }
+
+    private bool EurekaHeightLive(in DeepDungeonStateSnapshot state)
+    {
+        if (_disposed || !EurekaRuntime.Enabled || !EurekaRunActive()) return false;
+        if (_objects.LocalPlayer is not { IsDead: false }) return false;
+        if (_configuration.MovementYDisableInParty && _party.Length > 1) return false;
+        var framework = EventFramework.Instance();
+        var dd = framework == null ? null : framework->GetInstanceContentDeepDungeon();
+        if (dd == null || dd->DeepDungeonId != 3 || dd->Floor != state.Floor) return false;
+        if (!EurekaFloorPolicy.Matches(dd->DeepDungeonId, DService.Instance().ClientState.TerritoryType, dd->Floor))
+            return false;
+        var conditions = DService.Instance().Condition;
+        return !conditions[ConditionFlag.BetweenAreas] && !conditions[ConditionFlag.BetweenAreas51] &&
+            !conditions[ConditionFlag.WatchingCutscene] && !conditions[ConditionFlag.OccupiedInCutSceneEvent];
     }
 
     internal void DrawEurekaSettings(FsdApplication application)
