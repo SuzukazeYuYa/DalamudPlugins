@@ -9,9 +9,11 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime
 	internal sealed class DeepDungeonRunRecorder : IDisposable
 	{
 		internal const int MaxRetainedRunLogFiles = 10;
+		private const int FileOpenAttempts = 8;
 
-		private readonly string _filePath;
-		private readonly StreamWriter _writer;
+		private string _filePath = string.Empty;
+		private StreamWriter? _writer;
+		private bool _recordingFailed;
 		private readonly JsonSerializerOptions _jsonOptions = new()
 		{
 			WriteIndented = false
@@ -20,18 +22,45 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime
 
 		public DeepDungeonRunRecorder(string sessionName)
 		{
-			var logDir = GetLogDirectory();
-			Directory.CreateDirectory(logDir);
-
 			StartedAtUtc = DateTime.UtcNow;
-			string timestamp = StartedAtUtc.ToString("yyyyMMdd-HHmmss");
-			string safeSessionName = SanitizeFileSegment(sessionName);
-			_filePath = Path.Combine(logDir, $"{timestamp}-{safeSessionName}.jsonl");
-			_writer = new StreamWriter(_filePath, append: false, new UTF8Encoding(false))
+			string logDir = string.Empty;
+			try
 			{
-				AutoFlush = true
-			};
-			RetainApplicableRunLogFiles(logDir, _filePath);
+				logDir = GetLogDirectory();
+				Directory.CreateDirectory(logDir);
+				string safeSessionName = SanitizeFileSegment(sessionName);
+				string timestamp = StartedAtUtc.ToString("yyyyMMdd-HHmmssfff");
+				// 同一秒內重複開跑、或別的行程／掃毒軟體佔著同名檔案時，往後加序號直到寫得進去。
+				// 記錄只是輔助資訊，寫不了也不能讓掛機停擺。
+				for (int attempt = 0; attempt < FileOpenAttempts && _writer == null; attempt++)
+				{
+					string suffix = attempt == 0 ? string.Empty : $"-{attempt}";
+					string path = Path.Combine(logDir, $"{timestamp}-{safeSessionName}{suffix}.jsonl");
+					try
+					{
+						_writer = new StreamWriter(path, append: false, new UTF8Encoding(false))
+						{
+							AutoFlush = true
+						};
+						_filePath = path;
+					}
+					catch (IOException) { }
+					catch (UnauthorizedAccessException) { }
+				}
+
+				if (_writer == null)
+				{
+					_filePath = Path.Combine(logDir, $"{timestamp}-{safeSessionName}.jsonl");
+					LogWarning($"[RunRecorder] Could not open any run log under '{logDir}'; this run continues without run-log recording.");
+				}
+			}
+			catch (Exception ex)
+			{
+				LogWarning($"[RunRecorder] Run log initialization failed; this run continues without run-log recording: {ex.Message}");
+			}
+
+			if (logDir.Length != 0)
+				RetainApplicableRunLogFiles(logDir, _filePath);
 		}
 
 		public string FilePath => _filePath;
@@ -46,29 +75,40 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime
 		internal static void RetainApplicableRunLogFiles(string logDirectory, string activeFilePath,
 			string searchPattern = "*.jsonl")
 		{
-			string[] paths = Directory.GetFiles(logDirectory, searchPattern);
-			if (paths.Length <= MaxRetainedRunLogFiles)
-				return;
-
-			string activeFullPath = Path.GetFullPath(activeFilePath);
-			var entries = new FileInfo[paths.Length];
-			for (int i = 0; i < paths.Length; i++)
-				entries[i] = new FileInfo(paths[i]);
-
-			Array.Sort(entries, CompareNewestFirst);
-
-			var keep = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+			try
 			{
-				activeFullPath
-			};
+				string[] paths = Directory.GetFiles(logDirectory, searchPattern);
+				if (paths.Length <= MaxRetainedRunLogFiles)
+					return;
 
-			for (int i = 0; i < entries.Length && keep.Count < MaxRetainedRunLogFiles; i++)
-				keep.Add(entries[i].FullName);
+				string activeFullPath = Path.GetFullPath(activeFilePath);
+				var entries = new FileInfo[paths.Length];
+				for (int i = 0; i < paths.Length; i++)
+					entries[i] = new FileInfo(paths[i]);
 
-			for (int i = 0; i < entries.Length; i++)
+				Array.Sort(entries, CompareNewestFirst);
+
+				var keep = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+				{
+					activeFullPath
+				};
+
+				for (int i = 0; i < entries.Length && keep.Count < MaxRetainedRunLogFiles; i++)
+					keep.Add(entries[i].FullName);
+
+				for (int i = 0; i < entries.Length; i++)
+				{
+					if (keep.Contains(entries[i].FullName))
+						continue;
+					// 被其他行程佔用的舊檔刪不掉就留著，清理失敗不影響執行。
+					try { entries[i].Delete(); }
+					catch (IOException) { }
+					catch (UnauthorizedAccessException) { }
+				}
+			}
+			catch (Exception)
 			{
-				if (!keep.Contains(entries[i].FullName))
-					entries[i].Delete();
+				// 清理歷史記錄失敗與掛機無關，一律吞掉。
 			}
 		}
 
@@ -82,18 +122,27 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime
 
 		public void Record(string eventType, object? data)
 		{
-			if (_disposed)
+			if (_disposed || _recordingFailed || _writer == null)
 				return;
 
-			var envelope = new
+			try
 			{
-				timestampUtc = DateTime.UtcNow,
-				eventType,
-				data
-			};
+				var envelope = new
+				{
+					timestampUtc = DateTime.UtcNow,
+					eventType,
+					data
+				};
 
-			string json = JsonSerializer.Serialize(envelope, _jsonOptions);
-			_writer.WriteLine(json);
+				string json = JsonSerializer.Serialize(envelope, _jsonOptions);
+				_writer.WriteLine(json);
+			}
+			catch (Exception ex)
+			{
+				// 寫檔失敗（被佔用、磁碟滿、權限）只停用本輪記錄，絕不影響掛機主流程。
+				_recordingFailed = true;
+				LogWarning($"[RunRecorder] Run log writing disabled for this run: {ex.Message}");
+			}
 		}
 
 		public void Dispose()
@@ -102,7 +151,13 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime
 				return;
 
 			_disposed = true;
-			try { _writer.Dispose(); } catch { }
+			try { _writer?.Dispose(); } catch { }
+			_writer = null;
+		}
+
+		private static void LogWarning(string message)
+		{
+			try { Service.Log.Warning(message); } catch { }
 		}
 
 		private static string SanitizeFileSegment(string value)

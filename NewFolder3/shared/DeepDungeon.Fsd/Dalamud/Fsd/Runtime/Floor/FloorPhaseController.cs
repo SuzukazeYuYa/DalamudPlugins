@@ -140,7 +140,17 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime.Floor
 			_lastObjectEvidenceUnavailableAt = DateTime.MinValue;
 			_floorRuntime?.ResetPermissionBlocks();
 			_floorRuntime?.ResetEngagedTargetProgress();
-			_runRecorder = new DeepDungeonRunRecorder(BuildRecorderSessionName());
+			// 跑團記錄只是輔助資訊：初始化失敗（檔案被別的行程佔用等）只能停用記錄，
+			// 不能讓例外冒泡到 RunHost 把整趟掛機停掉。
+			try
+			{
+				_runRecorder = new DeepDungeonRunRecorder(BuildRecorderSessionName());
+			}
+			catch (Exception ex)
+			{
+				_runRecorder = null;
+				Service.Log.Warning($"[FloorPhase] DD run recorder unavailable; this run continues without run-log recording: {ex.Message}");
+			}
 			try
 			{
 				_floorEvidenceJournal = new FloorEvidenceJournal(_floorEvidenceObserver);
@@ -152,13 +162,16 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime.Floor
 				Service.Log.Error($"[FloorEvidenceJournal] Initialization failed; floor evidence will not be recorded: {ex}");
 			}
 			_status = "Initialized";
+			string? recorderPath = _runRecorder?.FilePath;
 			RecordReplayEvent("controller-initialized", new
 			{
 				mode = _ctx?.Duty.IsInDuty == true ? "in-duty" : "unknown",
-				recorderFile = System.IO.Path.GetFileName(_runRecorder.FilePath)
+				recorderFile = string.IsNullOrEmpty(recorderPath)
+					? null
+					: System.IO.Path.GetFileName(recorderPath)
 			});
 			Service.Log.Info("[FloorPhase] Controller initialized");
-			Service.Log.Info($"[FloorPhase] DD run recorder -> {_runRecorder.FilePath}");
+			Service.Log.Info($"[FloorPhase] DD run recorder -> {recorderPath ?? "(unavailable)"}");
 		}
 
 		public unsafe void Update(IFramework _)

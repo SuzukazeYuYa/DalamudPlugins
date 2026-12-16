@@ -38,6 +38,7 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime
 
 	private string _lastStatus = string.Empty;
 	private bool _lastStatusIsError = false;
+	private DateTime _lastIoErrorLoggedAt = DateTime.MinValue;
 	private long _nextDutyAttemptGeneration;
 	private readonly object _dutyAttemptEventLock = new();
 	private long _activeDutyAttemptGeneration;
@@ -374,9 +375,32 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime
 			}
 			catch (Exception ex)
 			{
+				// 檔案被佔用、權限不足這類 IO 例外只影響記錄／存檔，和掛機決策無關：
+				// 記錄（限頻）後繼續跑下一幀，不能讓一筆 IO 錯誤把整趟掛機停掉。
+				if (IsNonFatalIoException(ex))
+				{
+					LogNonFatalIoError(ex);
+					return;
+				}
+
 				Service.Log.Error($"[RunHost] FSD update error: {ex}");
 				StopFsd("update-exception", new { error = ex.ToString() });
 			}
+		}
+
+		private static bool IsNonFatalIoException(Exception ex)
+		{
+			return ex is IOException or UnauthorizedAccessException or System.Security.SecurityException;
+		}
+
+		private void LogNonFatalIoError(Exception ex)
+		{
+			DateTime now = DateTime.UtcNow;
+			if ((now - _lastIoErrorLoggedAt).TotalSeconds < 30)
+				return;
+
+			_lastIoErrorLoggedAt = now;
+			Service.Log.Warning($"[RunHost] Ignored non-fatal IO error during FSD update; run continues: {ex.Message}");
 		}
 
 	/// <summary>
