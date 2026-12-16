@@ -556,6 +556,8 @@ namespace DeepDungeon.Fsd.Dalamud
 
 			ImGui.TextDisabled($"當血量低於 {hpThreshold}% 時自動使用目前迷宮的恢復藥劑");
             ImGui.EndDisabled();
+
+            DrawTargetBlacklistSettings();
 		}
 		
 		private void DrawDeepDungeonOverlayToggles()

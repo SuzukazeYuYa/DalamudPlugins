@@ -9,6 +9,14 @@ public sealed class FsdSettings
 
     public FarmingSettings Farming { get; set; } = new();
 
+    /// <summary>黑名單總開關：關閉時清單內容完全不參與選怪。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CombatTargetBlacklistEnabled { get; set; }
+
+    /// <summary>自動選怪要跳過的名稱。已帶著仇恨的怪物仍會被選中還手，所以這裡只擋主動開怪。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? CombatTargetBlacklist { get; set; }
+
     public FsdRotationSettings Rotation { get; set; } = new();
 
     public bool AutoUseRecoveryPotion { get; set; }

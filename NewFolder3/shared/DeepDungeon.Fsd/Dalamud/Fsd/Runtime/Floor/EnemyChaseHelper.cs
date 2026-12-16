@@ -319,6 +319,32 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime.Floor
 
 		public static bool IsAggroedToPlayer(ulong targetId) => ReadAggro(targetId) == true;
 
+		/// <summary>
+		/// 仇恨是否落在己方：本機仇恨列表有牠，或牠目前鎖定的目標是本機／隊友。
+		/// 多人組隊時隊友被追打也算「已招惹」，黑名單不能因此放任牠繼續打人。
+		/// </summary>
+		public static bool IsAggroedToParty(ulong targetId)
+		{
+			if (ReadAggro(targetId) == true)
+				return true;
+			if (targetId == 0 || Service.GameObjects.SearchByEntityId((uint)targetId) is not IBattleChara npc)
+				return false;
+
+			ulong current = npc.TargetObjectId;
+			if (current == 0)
+				return false;
+			if (Service.LocalPlayer is { } self && current == self.GameObjectId)
+				return true;
+
+			var party = Service.PartyList;
+			for (int i = 0; i < party.Length; i++)
+			{
+				if (party[i]?.GameObject?.GameObjectId == current)
+					return true;
+			}
+			return false;
+		}
+
 		internal static unsafe bool? ReadAggro(ulong targetId)
 		{
 			if (targetId == 0)

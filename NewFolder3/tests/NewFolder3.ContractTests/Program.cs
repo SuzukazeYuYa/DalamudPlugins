@@ -51,6 +51,7 @@ internal static class Program
         passed += FreeBlindSearchTests.Run();
         passed += TriggerCounterTests.Run();
         passed += BossApproachAndManualInputTests.Run();
+        passed += TargetBlacklistTests.Run();
         Console.WriteLine($"NewFolder3 contract tests: {passed} passed");
         return 0;
     }

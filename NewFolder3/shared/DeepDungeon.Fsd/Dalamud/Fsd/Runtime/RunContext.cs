@@ -155,12 +155,23 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime
     internal bool IsPullExcluded(IBattleChara target) =>
         !DeepDungeon.Fsd.Core.MobPullPolicy.CanInitiate(FarmingPlan?.Mode, Duty.DungeonId, Duty.Floor, target.NameId);
 
+    // 首領層只有必打的目標，名稱撞名不能讓戰鬥停擺，因此不受黑名單影響。
+    internal bool IsNameBlacklisted(IBattleChara target) =>
+        Configuration.CombatTargetBlacklistEnabled && !Duty.IsBossFloor &&
+        DeepDungeon.Fsd.Core.TargetBlacklistPolicy.IsBlacklisted(
+            target.Name.TextValue, Configuration.CombatTargetBlacklist);
+
+    // 黑名單只在怪物還沒對我方產生仇恨時跳過；正在打自己或隊友的一律還手。
+    internal bool IsTargetSuppressedByBlacklist(IBattleChara target) =>
+        IsNameBlacklisted(target) && !Floor.EnemyChaseHelper.IsAggroedToParty(target.GameObjectId);
+
     // Existing hate is an obligation, even for a mob we would not voluntarily pull.
     internal bool IsNewCombatTargetAllowed(IBattleChara target) =>
 #if NEWFOLDER3_U_MODULE
         (EurekaCombatGate.Allows(this, target) || Floor.EnemyChaseHelper.IsAggroedToPlayer(target.GameObjectId)) &&
 #endif
-        (!IsPullExcluded(target) || Floor.EnemyChaseHelper.IsAggroedToPlayer(target.GameObjectId));
+        (!IsPullExcluded(target) || Floor.EnemyChaseHelper.IsAggroedToPlayer(target.GameObjectId)) &&
+        !IsTargetSuppressedByBlacklist(target);
 
 	public void Cancel()
 	{
