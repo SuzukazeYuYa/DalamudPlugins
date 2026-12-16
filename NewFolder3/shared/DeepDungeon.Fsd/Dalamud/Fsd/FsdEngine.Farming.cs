@@ -244,6 +244,23 @@ internal partial class FsdEngine
         ImGui.SetNextItemWidth(90);
         changed |= ImGui.InputInt("循環次數##fsf_loops", ref cycles);
         ImGui.EndDisabled();
+        if (!keep)
+        {
+            ImGui.SameLine();
+            bool retryFailure = _ddHost?.ActiveFarming?.Session.ContinueOnFailure ?? preferences.ContinueOnFailure != false;
+            if (ImGui.Checkbox("失敗後繼續##fsf_retry_fail", ref retryFailure))
+            {
+                preferences.ContinueOnFailure = retryFailure;
+                if (_ddHost?.ActiveFarming is { } active)
+                {
+                    active.Session.SetContinueOnFailure(retryFailure);
+                    if (_ddHost.Context is { } context) context.FarmingPlan = active.Session.Plan;
+                }
+                _configuration.Save();
+            }
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                ImGui.SetTooltip("團滅後先續同一存檔，無法再進場才刪檔重開；關閉則失敗直接刪檔重開。");
+        }
         if (changed)
         {
             cycles = keep ? Math.Clamp(cycles, 1, 2) : Math.Max(1, cycles);
@@ -291,7 +308,8 @@ internal partial class FsdEngine
         var farming = new FsdFarmingRequest(effectiveMode, prepared ? SaveUse.Prepared : SaveUse.Create,
             startFloor, p.Cycles, p.Infinite,
             new FarmingTargets(p.BandedEnabled == true, p.OpenGold, p.OpenSilver, p.OpenBronze),
-            request, DungeonId: dungeonId) { OrdinaryDescent = ordinaryDescent, KeepSave = p.KeepSave };
+            request, DungeonId: dungeonId) { OrdinaryDescent = ordinaryDescent, KeepSave = p.KeepSave,
+            ContinueOnFailure = p.ContinueOnFailure != false };
         bool started = TryStartFarming(farming, out string error);
         return new FsdControlResult(started, error);
     }
@@ -362,7 +380,7 @@ internal partial class FsdEngine
         plan = ExtensionDungeonExecution.BindIdentity(TaskContinuationPolicy.WithRetention(ConfigureGripExchange(plan), request.KeepSave));
         cycles = plan.TargetCycles;
         infinite = plan.Infinite;
-        var session = new FarmingSession(plan, resumeSlot ?? -1);
+        var session = new FarmingSession(plan, resumeSlot ?? -1) { ContinueOnFailure = request.ContinueOnFailure };
         string? key = DetailedMapUsagePolicy.ScenarioKey(plan!);
         bool started = TryStartOutsideDutyFsd(() => CreateLocalFarmingScenario(session), cycles, infinite, key, out error);
         if (started)

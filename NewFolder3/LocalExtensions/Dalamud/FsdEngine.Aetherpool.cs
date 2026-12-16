@@ -81,7 +81,7 @@ internal partial class FsdEngine
             return new(false, error);
         if (!ExtensionDungeonExecution.ValidateStart(dungeon, out error)) return new(false, error);
         plan = ExtensionDungeonExecution.BindIdentity(TaskContinuationPolicy.WithRetention(ConfigureGripExchange(plan!), p.KeepSave));
-        var session = new FarmingSession(plan);
+        var session = new FarmingSession(plan) { ContinueOnFailure = p.ContinueOnFailure != false };
         string? key = DetailedMapUsagePolicy.ScenarioKey(plan);
         bool started = TryStartOutsideDutyFsd(() => CreateLocalFarmingScenario(session), plan.TargetCycles, plan.Infinite, key, out error);
         if (started) { _farmingError = null; _configuration.Save(); }

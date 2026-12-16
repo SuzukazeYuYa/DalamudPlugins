@@ -151,7 +151,7 @@ internal sealed partial class FarmingScenario(FarmingSession session) : IScenari
             Service.Log.Info($"[Farming] Progression stop boundary reached: cleared={_entryFloor + 9}, next={_entryFloor + 10}, ownedSlot={session.OwnedSlot}");
             return;
         }
-        var decision = _exitDecision ??= FarmingSessionPolicy.Decide(session.Plan, result);
+        var decision = _exitDecision ??= FarmingSessionPolicy.Decide(session.Plan, result, session.ContinueOnFailure);
         if (!TryBindContinuationAfterExit(ctx, decision)) return;
         if (!TryReconcileFailedSave(ctx, result, ref decision)) return;
         if (TryPauseBeforeCleanup(ctx, result, decision)) return;

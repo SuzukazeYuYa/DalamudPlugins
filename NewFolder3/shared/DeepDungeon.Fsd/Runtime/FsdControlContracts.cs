@@ -31,6 +31,7 @@ public sealed record FsdFarmingRequest(
 {
     public bool OrdinaryDescent { get; init; }
     public bool KeepSave { get; init; }
+    public bool ContinueOnFailure { get; init; } = true;
 }
 
 /// <summary>Typed control outcome; diagnostic payloads retain their existing bridge schema.</summary>

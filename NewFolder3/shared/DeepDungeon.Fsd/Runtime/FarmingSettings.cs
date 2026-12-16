@@ -11,8 +11,11 @@ public sealed partial class FarmingSettings
     public bool StartFromHighestFloor { get; set; }
     public Dictionary<string, FarmingPreferences> Preferences { get; set; } = new();
     /// <summary>新建存檔時若兩槽皆有存檔，先清理所選槽位再繼續。</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool AutoDeleteSaveWhenFull { get; set; }
-    public int FullSaveDeletionSlot { get; set; } = 1;
+    // 0 = 第 1 槽；省略時保持既有設定指紋。
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int FullSaveDeletionSlot { get; set; }
 
     public FarmingPreferences GetPreferences(FsdSettings legacy, FarmingMode? modeOverride = null)
     {
@@ -51,6 +54,9 @@ public sealed partial class FarmingSettings
 
 public class FarmingPreferences
 {
+    /// <summary>團滅後先續原存檔，不能續才刪檔重開。省略（null）視為開啟。</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? ContinueOnFailure { get; set; }
     public bool? BandedEnabled { get; set; }
     public bool OpenGold { get; set; }
     public bool OpenSilver { get; set; }

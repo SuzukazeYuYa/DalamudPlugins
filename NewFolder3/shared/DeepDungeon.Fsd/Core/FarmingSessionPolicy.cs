@@ -15,17 +15,19 @@ public static class FarmingSessionPolicy
         plan.Mode == FarmingMode.DeepProgression && plan.StopAfterFloor is { } limit &&
         result.DutyCompleted && !result.DutyFailed && !result.Aborted && result.EntryFloor + 9 >= limit;
 
-    public static FarmingSessionDecision Decide(FarmingPlan plan, in FarmingAttemptResult result)
+    public static FarmingSessionDecision Decide(FarmingPlan plan, in FarmingAttemptResult result,
+        bool continueOnFailure = true)
     {
         if (result.DutyFailed && !result.DutyCompleted && !result.Aborted &&
             TaskContinuationPolicy.RetryRetainedSave(plan) &&
             TaskContinuationPolicy.ValidateMode(plan, result.EntryFloor, out _))
             return new(false, result.EntryFloor, false, true, string.Empty);
-        var decision = DecideMode(plan, result);
+        var decision = DecideMode(plan, result, continueOnFailure);
         return TaskContinuationPolicy.ApplyRetention(plan, result, decision);
     }
 
-    private static FarmingSessionDecision DecideMode(FarmingPlan plan, in FarmingAttemptResult result)
+    private static FarmingSessionDecision DecideMode(FarmingPlan plan, in FarmingAttemptResult result,
+        bool continueOnFailure)
     {
         if (TaskContinuationPolicy.Dual(plan) && plan.Mode == FarmingMode.Hoard &&
             result.EntryFloor < plan.StartFloor && result.DutyCompleted && !result.DutyFailed && !result.Aborted)
@@ -40,7 +42,7 @@ public static class FarmingSessionPolicy
         if (result.Aborted)
             return new(false, plan.StartFloor, ownsSave, false, "本次入本已中止，未計完成次數。");
         if (result.DutyFailed)
-            return plan.Mode == FarmingMode.DeepProgression || plan.Mode == FarmingMode.Hoard && ownsSave
+            return continueOnFailure && (plan.Mode == FarmingMode.DeepProgression || plan.Mode == FarmingMode.Hoard && ownsSave)
                 ? new(false, plan.StartFloor, ownsSave, ownsSave, string.Empty)
                 : new(false, plan.StartFloor, ownsSave, false, "本次攻略失敗，未計完成次數。");
         if (plan.ReusesSave)

@@ -108,7 +108,7 @@ internal partial class FsdEngine
                 preferences.BlindSearchRangeEnabled, preferences.BlindSearchStartFloor, preferences.BlindSearchEndFloor, preferences.NoBlindSearch))
             return new(false, error);
         plan = ExtensionDungeonExecution.BindIdentity(TaskContinuationPolicy.WithRetention(plan!, preferences.KeepSave));
-        var session = new FarmingSession(plan);
+        var session = new FarmingSession(plan) { ContinueOnFailure = preferences.ContinueOnFailure != false };
         bool started = TryStartOutsideDutyFsd(() => CreateLocalFarmingScenario(session), cycles, infinite, null, out error);
         if (started) { _farmingError = null; _configuration.Save(); }
         return new(started, error);

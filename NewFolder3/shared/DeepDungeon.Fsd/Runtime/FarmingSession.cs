@@ -16,6 +16,10 @@ internal sealed partial class FarmingSession(FarmingPlan plan, int ownedSlot = -
     internal bool SecondSave { get; set; }
     internal int? PendingSecondSlot { get; private set; }
     internal int? RequiredEmptySlot { get; private set; }
+    /// <summary>失敗後繼續：團滅先續原存檔，不能續才刪檔重開。</summary>
+    internal bool ContinueOnFailure { get; set; } = true;
+
+    internal void SetContinueOnFailure(bool value) => ContinueOnFailure = value;
 
     internal void QueueSecondSave(int first)
     {
