@@ -20,19 +20,48 @@ internal sealed class EurekaShellBridge(FarmingPlan plan) : IExtensionDungeonAtt
     [ModuleInitializer]
     internal static void Register() => ExtensionDungeonExecution.Register(3, ValidateStart, p => new EurekaShellBridge(p));
 
-    private static string? ValidateStart() => !EurekaRuntime.Enabled ? "U宫模块尚未就绪，请稍后再试。"
-        : Service.LocalPlayer is not { IsDead: false } || Service.PlayerState.ContentId == 0 || Service.LocalPlayer.ClassJob.RowId == 0
-            ? "等待角色存活且资料载入完成。"
-        : Service.LocalPlayer.ClassJob.Value.Role is not (3 or 4 or 5) ? "当前U宫模块需要远程职业。"
-        : Service.PartyList.Length > 1 ? "U宫仅支持单人。" : null;
+    private static string? ValidateStart()
+    {
+        if (!EurekaRuntime.Enabled)
+        {
+            return "U宫模块尚未就绪，请稍后再试。";
+        }
+        if (Service.LocalPlayer is not { IsDead: false } || Service.PlayerState.ContentId == 0 || Service.LocalPlayer.ClassJob.RowId == 0)
+        {
+            return "等待角色存活且资料载入完成。";
+        }
+        if (Service.LocalPlayer.ClassJob.Value.Role is not (3 or 4 or 5))
+        {
+            return "当前U宫模块需要远程职业。";
+        }
+        // if (Service.PartyList.Length > 1)
+        // {
+        //     return "U宫仅支持单人。";
+        // }
 
+        return null;
+    }
+    
     public bool Validate(RunContext context, out string error)
     {
-        error = !EurekaRuntime.Enabled ? "U宫模块已关闭；保留存档并停止。"
-            : Service.PartyList.Length > 1 ? "队伍已变更；保留存档并停止。"
-            : Service.PlayerState.ContentId != 0 && Service.PlayerState.ContentId != plan.ExternalSaveCharacter ||
-                Service.LocalPlayer is { } player && player.ClassJob.RowId != 0 && player.ClassJob.RowId != plan.ExternalSaveJob
-                ? "角色或职业已变更；保留存档并停止。" : string.Empty;
+        if (!EurekaRuntime.Enabled)
+        {
+            error = "U宫模块已关闭；保留存档并停止。";
+        }
+        // else if (Service.PartyList.Length > 1)
+        // {
+        //     error = "队伍已变更；保留存档并停止。";
+        // }
+        else if (Service.PlayerState.ContentId != 0 && Service.PlayerState.ContentId != plan.ExternalSaveCharacter
+                 || (Service.LocalPlayer is { } player && player.ClassJob.RowId != 0 && player.ClassJob.RowId != plan.ExternalSaveJob))
+        {
+            error = "角色或职业已变更；保留存档并停止。";
+        }
+        else
+        {
+            error = string.Empty;
+        }
+
         return error.Length == 0;
     }
 
