@@ -18,7 +18,8 @@ internal sealed unsafe partial class YAxisAdjustController : IDisposable
     private readonly IPartyList _party;
     private readonly IPluginLog _log;
     private Hook<ZoneClient.Delegates.SendPacket>? _hook;
-    private bool _unavailable;
+    private DateTime _nextHookAttemptAtUtc;
+    private DateTime _lastHookErrorAtUtc;
     private bool _disposed;
     private DateTime _lastPacketErrorAtUtc;
     private float _overlayOffset = float.NaN;
@@ -62,12 +63,7 @@ internal sealed unsafe partial class YAxisAdjustController : IDisposable
             automaticOffset = moduleOffset;
             return;
         }
-        // U 宮由模組判定或交給手動值，不套用普通層的自動偏移。
-        if (eurekaOwnsHeight)
-        {
-            automaticOffset = float.NaN;
-            return;
-        }
+        // U 宮模組沒接管高度時（FSD 未跑、暫停、過圖）與普通層一樣套用自動偏移。
 #endif
         if (_configuration.AutoYAxisAdjustment &&
             DeepDungeonFloorClassifier.AutomaticYOffset(state) is float offset)
@@ -87,11 +83,12 @@ internal sealed unsafe partial class YAxisAdjustController : IDisposable
         {
             _hook?.Dispose();
             _hook = null;
-            _unavailable = false;
+            _nextHookAttemptAtUtc = default;
             return;
         }
-        if (_hook != null || _unavailable)
-            return;
+        if (_hook != null) return;
+        // 建立 Hook 失敗時不再永久放棄，5 秒後重試；opcode 在登入後才就緒。
+        if (DateTime.UtcNow < _nextHookAttemptAtUtc) return;
 
         try
         {
@@ -109,8 +106,12 @@ internal sealed unsafe partial class YAxisAdjustController : IDisposable
         {
             _hook?.Dispose();
             _hook = null;
-            _unavailable = true;
-            _log.Warning($"[YAxis] Could not enable movement packet adjustment: {error.Message}");
+            _nextHookAttemptAtUtc = DateTime.UtcNow.AddSeconds(5);
+            if (DateTime.UtcNow - _lastHookErrorAtUtc >= TimeSpan.FromSeconds(30))
+            {
+                _lastHookErrorAtUtc = DateTime.UtcNow;
+                _log.Warning($"[YAxis] Could not enable movement packet adjustment: {error.Message}");
+            }
         }
     }
 
@@ -183,8 +184,10 @@ internal sealed unsafe partial class YAxisAdjustController : IDisposable
         if (ImGui.Button("設定為+11")) SetOffset(11f);
         ImGui.Spacing();
 
-        if (float.IsFinite(automaticOffset))
-            ImGui.TextDisabled($"目前生效：{automaticOffset:+0.0;-0.0}m（自動）");
+        if (_configuration.AutoYAxisAdjustment)
+            ImGui.TextDisabled(float.IsFinite(automaticOffset)
+                ? $"目前生效：{automaticOffset:+0.0;-0.0}m（自動）"
+                : $"目前生效：{_configuration.MovementYSubtract:+0.0;-0.0}m（手動）");
 
         bool automatic = _configuration.AutoYAxisAdjustment;
         if (ImGui.Checkbox("於深宮自動設定偏移", ref automatic))
@@ -192,6 +195,9 @@ internal sealed unsafe partial class YAxisAdjustController : IDisposable
             _configuration.AutoYAxisAdjustment = automatic;
             _configuration.Save(_configuration.Fsd);
         }
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("開啟後，在地宮內依樓層自動覆蓋偏移：普通層 -7m，Boss／結果層 0m。\n" +
+                             "滑條與按鈕設定的是手動值，只在非自動層（過圖、非地宮、U 宮模組接管時）生效，不會再被自動值改寫。");
         ImGui.BeginDisabled(!automatic);
         bool disableInParty = _configuration.MovementYDisableInParty;
         if (ImGui.Checkbox("在隊伍內不自動偏移", ref disableInParty))
