@@ -9,7 +9,7 @@ using FFXIVClientStructs.FFXIV.Component.GUI;
 
 namespace DeepDungeon.Fsd.Dalamud.Runtime.Entry;
 
-internal enum EntryOutcome { Pending, Entered, SourceVerified, Conflict, SourceConflict }
+internal enum EntryOutcome { Pending, Entered, SourceVerified, Conflict, SourceConflict, SaveSlotsFull }
 internal readonly record struct EntryResult(EntryOutcome Outcome, int Slot, int Floor, string Reason);
 
 /// <summary>One goal, observed UI content, one guarded command. No remembered UI steps.</summary>
@@ -19,6 +19,7 @@ internal sealed class DungeonEntryController : IDisposable
     private readonly int _requestedFloor, _preferredSlot;
     private readonly PreparedSaveBinding? _prepared;
     private readonly bool _verifyOnly, _strictSlot;
+    private readonly int? _replacementSlot;
     private EntranceWindowCleanup _cleanup = new();
     private EntryDispatchGate _dispatch = new(InteractionTiming.GetTransitionRetryMilliseconds());
     private RunContext? _context;
@@ -34,9 +35,12 @@ internal sealed class DungeonEntryController : IDisposable
     public EntryResult Result { get; private set; } = new(EntryOutcome.Pending, -1, 0, "");
     public int SourceFloor => _bound is { Empty: false } source ? source.StartFloor : _requestedFloor;
     public int SourceSlot => _bound?.Index ?? -1;
+    /// <summary>兩槽皆滿且允許自動清理時，回報可被取代的存檔。</summary>
+    public SaveSlotSnapshot? ReplacementCandidate { get; private set; }
 
     public DungeonEntryController(DungeonData dungeon, int floor, int preferredSlot = 0,
-        PreparedSaveBinding? prepared = null, bool verifyOnly = false, bool strictSlot = false)
+        PreparedSaveBinding? prepared = null, bool verifyOnly = false, bool strictSlot = false,
+        int? replacementSlot = null)
     {
         if ((prepared?.InspectSlot != null || prepared?.ContinuationResultFloor != null || prepared?.FailedAttemptFloor != null) && !verifyOnly)
             throw new ArgumentException("續打結果綁定只能用於只讀驗證。", nameof(prepared));
@@ -46,6 +50,7 @@ internal sealed class DungeonEntryController : IDisposable
         _prepared = prepared;
         _verifyOnly = verifyOnly;
         _strictSlot = strictSlot;
+        _replacementSlot = replacementSlot;
     }
 
     public void Prepare(RunContext context)
@@ -162,7 +167,16 @@ internal sealed class DungeonEntryController : IDisposable
             else if (_bound == null)
             {
                 var candidates = ui.Slots.Where(slot => slot.Empty && slot.Enterable && (!_strictSlot || slot.Index == _preferredSlot)).ToArray();
-                if (candidates.Length == 0) return Fail("存檔列表沒有可用空槽，無法新建。");
+                if (candidates.Length == 0)
+                {
+                    const string full = "存檔列表沒有可用空槽，無法新建。";
+                    if (_replacementSlot is not { } slot || SaveSlotReplacementPolicy.FindCandidate(ui.Slots, slot) is not { } candidate)
+                        return Fail(full);
+                    ReplacementCandidate = candidate;
+                    SetStatus("兩個存檔槽皆已使用。");
+                    Result = new(EntryOutcome.SaveSlotsFull, -1, SourceFloor, full);
+                    return Result;
+                }
                 _bound = candidates.FirstOrDefault(slot => slot.Index == _preferredSlot, candidates[0]);
             }
             if (!ui.Slots.Any(slot => SameSource(_bound!.Value, slot) && slot.Enterable &&

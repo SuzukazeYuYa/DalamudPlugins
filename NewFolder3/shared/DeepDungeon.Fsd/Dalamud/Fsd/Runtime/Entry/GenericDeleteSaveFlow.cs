@@ -51,6 +51,8 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime.Entry
 			_slotIndex = slotIndex >= 0 ? slotIndex : throw new ArgumentOutOfRangeException(nameof(slotIndex));
 		}
 
+		public int SlotIndex => _slotIndex;
+
 		public void Prepare(RunContext context)
 		{
 			_ctx = context;

@@ -16,6 +16,9 @@ internal sealed partial class FarmingScenario(FarmingSession session) : IScenari
     private DungeonEntryController? _verification;
     private DungeonExitController? _exit;
     private GenericDeleteSaveFlow? _delete;
+    // 兩槽皆滿且允許自動清理時，先清理所選槽位再重新入場。
+    private GenericDeleteSaveFlow? _freeSaveSlot;
+    private long _freeSaveSlotStartedAt;
     private bool _creatingSave, _entered, _restDone, _complete, _recoverFailure, _aborted;
     private int _entryFloor;
     private FarmingSessionDecision? _exitDecision;
@@ -276,6 +279,20 @@ internal sealed partial class FarmingScenario(FarmingSession session) : IScenari
             return false;
         }
 
+        if (_freeSaveSlot is { } cleanup)
+        {
+            if (Environment.TickCount64 - _freeSaveSlotStartedAt >= 45_000)
+            {
+                ctx.StatusLine = "清理存檔逾時，未繼續入場。";
+                ctx.StatusIsError = true;
+                return false;
+            }
+            if (!cleanup.Update(Service.Framework) || ctx.StatusIsError) return false;
+            _freeSaveSlot = null;
+            _entry = new(_dungeon, session.NextFloor, preferredSlot: cleanup.SlotIndex);
+            _entry.Prepare(ctx);
+        }
+
         // An entry controller owns its selected source and UI confirmation.
         // Do not bypass it by attaching when its own entry arrives in-game.
         if (_entry == null)
@@ -319,11 +336,26 @@ internal sealed partial class FarmingScenario(FarmingSession session) : IScenari
             {
                 _creatingSave = true;
                 _entry = new(_dungeon, session.NextFloor, preferredSlot: session.RequiredEmptySlot ?? 0,
-                    strictSlot: session.RequiredEmptySlot.HasValue);
+                    strictSlot: session.RequiredEmptySlot.HasValue,
+                    replacementSlot: session.RequiredEmptySlot.HasValue ? null
+                        : ctx.Configuration.Farming.AutoDeleteSaveWhenFull
+                            ? (ctx.Configuration.Farming.FullSaveDeletionSlot == 0 ? 0 : 1) : null);
             }
             _entry.Prepare(ctx);
         }
         var entry = _entry.Update();
+        if (entry.Outcome == EntryOutcome.SaveSlotsFull && _entry.ReplacementCandidate is { } candidate)
+        {
+            _entry.Dispose();
+            _entry = null;
+            _freeSaveSlotStartedAt = Environment.TickCount64;
+            _freeSaveSlot = new(_dungeon, candidate.Index, slots =>
+                SaveSlotReplacementPolicy.IsStillEligible(slots, candidate)
+                    ? null
+                    : "存檔列表已變更，已停止自動清理。");
+            _freeSaveSlot.Prepare(ctx);
+            return false;
+        }
         if (entry.Outcome == EntryOutcome.SourceConflict)
             session.RejectResumeSource?.Invoke(entry.Reason);
         if (entry.Outcome != EntryOutcome.Entered) return false;

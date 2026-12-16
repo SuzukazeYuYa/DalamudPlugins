@@ -10,6 +10,9 @@ public sealed partial class FarmingSettings
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool StartFromHighestFloor { get; set; }
     public Dictionary<string, FarmingPreferences> Preferences { get; set; } = new();
+    /// <summary>新建存檔時若兩槽皆有存檔，先清理所選槽位再繼續。</summary>
+    public bool AutoDeleteSaveWhenFull { get; set; }
+    public int FullSaveDeletionSlot { get; set; } = 1;
 
     public FarmingPreferences GetPreferences(FsdSettings legacy, FarmingMode? modeOverride = null)
     {

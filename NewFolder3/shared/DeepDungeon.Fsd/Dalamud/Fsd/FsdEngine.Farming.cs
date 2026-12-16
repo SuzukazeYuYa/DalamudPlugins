@@ -10,6 +10,7 @@ internal partial class FsdEngine
 {
     private string? _farmingError;
     private static readonly string[] HoardFloorsetLabels = ["21–30 層", "31–40 層"];
+    private static readonly string[] FullSaveDeletionSlotLabels = ["第 1 槽", "第 2 槽"];
     private static readonly uint[] FarmingDungeonIds = new uint[] { 4, 1, 2 }.Concat(ExtensionDungeonCatalog.AdditionalIds()).ToArray();
     private static readonly string[] FarmingDungeonLabels = FarmingDungeonIds.Select(ExtensionDungeonCatalog.Name).ToArray();
 
@@ -112,6 +113,26 @@ internal partial class FsdEngine
         bool editableChests = currentDuty || free || _ddHost?.Context?.FarmingPlan is { ManagedContinuation: true, Mode: FarmingMode.DeepProgression };
         bool changed;
         ImGui.BeginDisabled(ProgressionPauseLocked);
+        ImGui.BeginDisabled(currentDuty || running);
+        bool autoDeleteSave = _configuration.Farming.AutoDeleteSaveWhenFull;
+        if (ImGui.Checkbox("存檔已滿時自動清理", ref autoDeleteSave))
+        {
+            _configuration.Farming.AutoDeleteSaveWhenFull = autoDeleteSave;
+            _configuration.Save();
+        }
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("新建存檔時，若兩槽皆有存檔，清理所選槽位後繼續。");
+        ImGui.SameLine();
+        ImGui.BeginDisabled(!autoDeleteSave);
+        int deletionSlot = _configuration.Farming.FullSaveDeletionSlot is 0 ? 0 : 1;
+        ImGui.SetNextItemWidth(100);
+        if (ImGui.Combo("##fullSaveDeletionSlot", ref deletionSlot, FullSaveDeletionSlotLabels, 2))
+        {
+            _configuration.Farming.FullSaveDeletionSlot = deletionSlot;
+            _configuration.Save();
+        }
+        ImGui.EndDisabled();
+        ImGui.EndDisabled();
         ImGui.BeginDisabled(currentDuty || !free && FarmingTargetPolicy.LocksHoard(mode));
         changed = ImGui.Checkbox("探索埋藏的寶藏", ref hoard);
         ImGui.EndDisabled();

@@ -169,6 +169,23 @@ public static class PreparedSavePolicy
     }
 }
 
+/// <summary>兩槽皆有存檔且已勾選自動清理時，挑選可被取代的那一槽。</summary>
+public static class SaveSlotReplacementPolicy
+{
+    public static SaveSlotSnapshot? FindCandidate(IReadOnlyList<SaveSlotSnapshot> slots, int selectedSlot = 1)
+    {
+        if (selectedSlot is not (0 or 1) || slots.Count != 2 || slots[0].Index != 0 || slots[1].Index != 1 ||
+            slots[0].Empty || slots[1].Empty || string.IsNullOrEmpty(slots[selectedSlot].RowFingerprint))
+            return null;
+        return slots[selectedSlot];
+    }
+
+    public static bool IsStillEligible(IReadOnlyList<SaveSlotSnapshot> slots, SaveSlotSnapshot expected) =>
+        FindCandidate(slots, expected.Index) is { } current &&
+        current.StartFloor == expected.StartFloor && current.Progress == expected.Progress &&
+        current.Identity == expected.Identity && current.RowFingerprint == expected.RowFingerprint;
+}
+
 public static class OwnedSavePolicy
 {
     public static string? ValidateForDeletion(IReadOnlyList<SaveSlotSnapshot> slots,
