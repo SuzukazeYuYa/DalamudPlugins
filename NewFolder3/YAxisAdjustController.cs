@@ -25,11 +25,11 @@ internal sealed unsafe partial class YAxisAdjustController : IDisposable
     private float _overlayOffset = float.NaN;
     private string _overlayLabel = string.Empty;
 
-    // 自動高度只在運行期生效，永不回寫手動偏移設定；NaN 代表交回手動值。
-    private float automaticOffset = float.NaN;
+    // 自動高度會實際寫入偏移設定（和原版一致）：進副本套用非 0 值、Boss 與結果層歸 0、
+    // 出本歸 0，滑條、Hook 與頭頂標籤都跟著同一個值。僅供面板顯示是否由自動邏輯決定。
+    private bool automaticApplied;
 
-    private float EffectiveOffset =>
-        float.IsFinite(automaticOffset) ? automaticOffset : _configuration.MovementYSubtract;
+    private float EffectiveOffset => _configuration.MovementYSubtract;
 
     internal float ActualYOffset
     {
@@ -57,23 +57,30 @@ internal sealed unsafe partial class YAxisAdjustController : IDisposable
 
     private void UpdateAutomaticOffset(in DeepDungeonStateSnapshot state)
     {
+        automaticApplied = false;
+        if (!_configuration.AutoYAxisAdjustment)
+            return;
+        if (ResolveAutomaticOffset(state) is not float offset)
+            return;
+
+        automaticApplied = true;
+        if (offset != 0f && _configuration.MovementYDisableInParty && _party.Length > 1)
+            offset = 0f;
+        // 只在真的不同時寫入，避免每幀存檔。
+        if (_configuration.MovementYSubtract != offset)
+            SetOffset(offset);
+    }
+
+    /// <summary>無法判定時回傳 null（過圖、狀態無效、模組尚未就緒），呼叫端保持目前值不動。</summary>
+    private float? ResolveAutomaticOffset(in DeepDungeonStateSnapshot state)
+    {
 #if NEWFOLDER3_U_MODULE
-        if (ResolveEurekaHeightOffset() is float moduleOffset)
-        {
-            automaticOffset = moduleOffset;
-            return;
-        }
-        // U 宮模組沒接管高度時（FSD 未跑、暫停、過圖）與普通層一樣套用自動偏移。
+        // U 宮的 +14 / -7 / 0 由模組的樓層階段決定，優先於普通層判定。
+        if (state is { DungeonId: 3, IsInDeepDungeonTerritory: true } &&
+            ResolveEurekaHeightOffset() is float moduleOffset)
+            return moduleOffset;
 #endif
-        if (_configuration.AutoYAxisAdjustment &&
-            DeepDungeonFloorClassifier.AutomaticYOffset(state) is float offset)
-        {
-            if (offset != 0f && _configuration.MovementYDisableInParty && _party.Length > 1)
-                offset = 0f;
-            automaticOffset = offset;
-            return;
-        }
-        automaticOffset = float.NaN;
+        return DeepDungeonFloorClassifier.AutomaticYOffset(state);
     }
 
     private void UpdateHookState()
@@ -185,9 +192,9 @@ internal sealed unsafe partial class YAxisAdjustController : IDisposable
         ImGui.Spacing();
 
         if (_configuration.AutoYAxisAdjustment)
-            ImGui.TextDisabled(float.IsFinite(automaticOffset)
-                ? $"目前生效：{automaticOffset:+0.0;-0.0}m（自動）"
-                : $"目前生效：{_configuration.MovementYSubtract:+0.0;-0.0}m（手動）");
+            ImGui.TextDisabled(automaticApplied
+                ? $"目前生效：{_configuration.MovementYSubtract:+0.0;-0.0}m（自動）"
+                : $"目前生效：{_configuration.MovementYSubtract:+0.0;-0.0}m（手動，等進入地宮）");
 
         bool automatic = _configuration.AutoYAxisAdjustment;
         if (ImGui.Checkbox("於深宮自動設定偏移", ref automatic))
@@ -196,8 +203,10 @@ internal sealed unsafe partial class YAxisAdjustController : IDisposable
             _configuration.Save(_configuration.Fsd);
         }
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("開啟後，在地宮內依樓層自動覆蓋偏移：普通層 -7m，Boss／結果層 0m。\n" +
-                             "滑條與按鈕設定的是手動值，只在非自動層（過圖、非地宮、U 宮模組接管時）生效，不會再被自動值改寫。");
+            ImGui.SetTooltip("開啟後偏移由樓層自動切換並寫回這個滑條：\n" +
+                             "普通層 -7m、Boss 與結果層 0m、離開地宮 0m；\n" +
+                             "U 宮（天宮）交給模組決定：開箱 -7m、開門／戰鬥 +14m、Boss 與結果 0m。\n" +
+                             "過圖與狀態未就緒時保持原值不動。");
         ImGui.BeginDisabled(!automatic);
         bool disableInParty = _configuration.MovementYDisableInParty;
         if (ImGui.Checkbox("在隊伍內不自動偏移", ref disableInParty))

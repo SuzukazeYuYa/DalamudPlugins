@@ -31,11 +31,11 @@ internal sealed unsafe partial class YAxisAdjustController
         eurekaHeightAt = active ? Environment.TickCount64 : long.MinValue;
     }
 
-    // NaN 代表模組此刻沒有接管高度，呼叫端改用手動偏移。
-    internal float ResolveEurekaHeightOffset()
+    // null 代表模組此刻沒有接管高度，呼叫端改用普通層判定。
+    internal float? ResolveEurekaHeightOffset()
     {
-        if (!eurekaHeightOwned) return float.NaN;
-        if (Environment.TickCount64 - eurekaHeightAt > 1000) return float.NaN;
+        if (!eurekaHeightOwned) return null;
+        if (Environment.TickCount64 - eurekaHeightAt > 1000) return null;
         return eurekaHeightOffset;
     }
 
